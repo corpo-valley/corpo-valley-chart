@@ -16,7 +16,7 @@ description: |
   platform/tenants cluster split but are not yet rendered by this version.
 
 type: application
-version: 0.17.1
+version: 0.17.2
 appVersion: "v0.16.4"
 
 home: https://github.com/corpo-valley/corpo-valley-main
@@ -39,6 +39,8 @@ keywords:
 
 annotations:
   artifacthub.io/changes: |
+    - kind: fixed
+      description: "Pins cooldeps to v0.17.1. The PyPI Simple listing is now returned in the type the client asks for: JSON for pip 22.2+ and uv, PEP 503 HTML for older installers. pip 22.0.2 (Ubuntu 22.04, the Gitea Actions job image) rejected the JSON-only listing, so 'pip install semgrep' in every project's Scan workflow failed with 'from versions: none'. cooldeps also serves /pypi/simple/<pkg> without the trailing slash itself; it used to pass back upstream's 301 to pypi.org, which is the cooldeps half of what holds Oathkeeper at v0.40.9. A client that sends no Accept header (or */*) now gets text/html, as on pypi.org. No configuration changes."
     - kind: changed
       description: "Pins portal and mcp-gateway to v0.16.4 (corpo-valley-main dependency patch release: qs, body-parser and follow-redirects in portal; body-parser and qs in mcp-gateway and the community-center project template). No configuration changes. The Garage pin (v0.17.0) is unchanged."
     - kind: changed
