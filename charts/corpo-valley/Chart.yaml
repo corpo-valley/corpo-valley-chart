@@ -16,7 +16,7 @@ description: |
   platform/tenants cluster split but are not yet rendered by this version.
 
 type: application
-version: 0.16.9
+version: 0.17.0
 appVersion: "v0.16.3"
 
 home: https://github.com/corpo-valley/corpo-valley-main
@@ -39,6 +39,8 @@ keywords:
 
 annotations:
   artifacthub.io/changes: |
+    - kind: changed
+      description: "Per-project Garage pin v0.12.0 (Garage 1.0.1) -> v0.17.0 (Garage 2.6.0); CV_GARAGE_IMAGE and the cv-projects-garage-bounds image pin move together. Garage 1.x is end-of-life upstream. New projects get Garage v2. Running projects keep their image until the image line in their k8s/garage.yaml changes; that upgrade is direct from any 1.x, migrates metadata on first start, and cannot be downgraded. Back up each existing project's Garage volume BEFORE rolling out this chart version, then upgrade projects one at a time: see containers/garage/UPGRADING.md in corpo-valley-main."
     - kind: changed
       description: "Ory identity services to v26.2.0 (Ory's calendar versioning; the release line after kratos v1.3 / hydra v2.3 / keto v0.14): oryd/kratos v1.3.1 -> v26.2.0, oryd/hydra v2.3.0 -> v26.2.0 (server and the register-gitea-client hook), oryd/keto v0.14.0 -> v26.2.0. The SQL migrations (kratos 23, hydra 12, keto none) run in the existing migrate init containers and are ONE-WAY: take a pg_dumpall of ory-postgres before upgrading, because rolling back means restoring the kratos and hydra databases. No configuration keys changed. Behaviour changes to know: Hydra answers GET / with 307 (was 404) and advertises the device authorization grant in discovery; the keto CLI now reads relationship files with --file (positional file arguments are rejected)."
     - kind: changed
