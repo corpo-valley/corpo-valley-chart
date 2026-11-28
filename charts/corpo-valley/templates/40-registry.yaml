@@ -39,7 +39,7 @@ spec:
     spec:
       containers:
         - name: registry
-          image: registry:2.8.3
+          image: registry:3.1.2
           ports:
             - { name: registry, containerPort: 5000 }
           env:
