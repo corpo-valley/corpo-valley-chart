@@ -16,7 +16,7 @@ description: |
   platform/tenants cluster split but are not yet rendered by this version.
 
 type: application
-version: 0.16.7
+version: 0.16.8
 appVersion: "v0.16.3"
 
 home: https://github.com/corpo-valley/corpo-valley-main
@@ -39,6 +39,8 @@ keywords:
 
 annotations:
   artifacthub.io/changes: |
+    - kind: changed
+      description: "Ory database (ory-postgres: kratos, hydra, keto, portal) PostgreSQL 16 -> 18.7 by dump and restore. A one-shot pg-major-dump init container (postgres:16.16-alpine) dumps the existing pgdata/ cluster offline; the 18.7 container initializes a new pg18/ directory on the same volume (PGDATA moved) and restores the dump before it accepts connections. pgdata/ is left untouched as the rollback (revert the chart). Fresh installs initialize pg18/ directly. Logins and the portal are down for roughly a minute while the pod restarts. The per-project Postgres template (projects.images.postgres) stays on postgres:16-alpine."
     - kind: changed
       description: "Gitea Actions runner gitea/act_runner:0.2.13 -> gitea/runner:6.0.1 (the project and binary were renamed; requires Gitea >= 1.26.2) and docker:24-dind -> docker:29.10.1-dind. The liveness probe now looks for gitea-runner. Job containers get one network per job (container.network empty) instead of the shared default bridge; the MTU 1400 fix is kept by the runner copying the daemon MTU and by a dockerd --default-network-opt. The runner waits for dind at startup instead of restarting."
     - kind: security

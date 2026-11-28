@@ -14,6 +14,20 @@ data:
     #!/bin/bash
     set -e
 
+    # Major-upgrade path: if the pg-major-dump init container left a pg_dumpall
+    # of the previous cluster on the PVC, restore it into this fresh cluster
+    # instead of creating empty databases. Runs inside the entrypoint's
+    # socket-only temp server, so no client can connect until the restore is done.
+    # psql without ON_ERROR_STOP: the only expected error is
+    # 'role "postgres" already exists'.
+    DUMP=/var/lib/postgresql/data/upgrade/dumpall.sql
+    if [ -s "$DUMP" ] && [ ! -e "$DUMP.restored" ]; then
+      echo "restoring $DUMP"
+      psql --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" -q -f "$DUMP"
+      touch "$DUMP.restored"
+      exit 0
+    fi
+
     psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" <<-EOSQL
       CREATE DATABASE kratos;
       CREATE DATABASE hydra;
@@ -70,9 +84,45 @@ spec:
     spec:
       imagePullSecrets:
         - name: {{ $.Values.image.pullSecret }}
+      initContainers:
+        # One-shot 16 -> 18 major upgrade (dump/restore). When the old cluster
+        # (pgdata/, PG 16) exists and the new one (pg18/) does not, start PG 16
+        # socket-only on the old dir, pg_dumpall it to upgrade/dumpall.sql, stop.
+        # The postgres container then initdbs pg18/ and init-databases.sh
+        # restores the dump. pgdata/ is never modified beyond a clean
+        # start/stop, so reverting this change rolls back to it.
+        # No-op on every later boot (pg18/PG_VERSION exists) and on a fresh PVC.
+        # Runs as root like the main container (the image drops to postgres via gosu).
+        - name: pg-major-dump
+          image: postgres:16.16-alpine
+          command: ["sh", "-ec"]
+          args:
+            - |
+              OLD=/var/lib/postgresql/data/pgdata
+              NEW=/var/lib/postgresql/data/pg18
+              UP=/var/lib/postgresql/data/upgrade
+              # A dump that was never marked restored means the previous attempt
+              # died between initdb and the end of the restore (no client could
+              # connect yet). Drop the half-built pg18/ and start over from pgdata/.
+              if [ -s "$UP/dumpall.sql" ] && [ ! -e "$UP/dumpall.sql.restored" ] && [ -e "$NEW" ]; then
+                echo "incomplete pg18 restore; discarding pg18/ and retrying"; rm -rf "$NEW"
+              fi
+              if [ -s "$NEW/PG_VERSION" ]; then echo "pg18 cluster present; nothing to do"; exit 0; fi
+              if [ ! -s "$OLD/PG_VERSION" ]; then echo "no old cluster; fresh install"; exit 0; fi
+              echo "old cluster: PG $(cat $OLD/PG_VERSION)"
+              mkdir -p "$UP" && chown postgres:postgres "$UP" && chmod 700 "$UP"
+              gosu postgres pg_ctl -D "$OLD" -o "-c listen_addresses=''" -w -t 120 start
+              gosu postgres pg_dumpall -U postgres -f "$UP/dumpall.sql.tmp"
+              gosu postgres pg_ctl -D "$OLD" -m fast -w stop
+              mv "$UP/dumpall.sql.tmp" "$UP/dumpall.sql"
+              rm -f "$UP/dumpall.sql.restored"
+              ls -l "$UP"
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/postgresql/data
       containers:
         - name: postgres
-          image: postgres:16-alpine
+          image: postgres:18.7-alpine
           ports:
             - containerPort: 5432
           env:
@@ -105,8 +155,11 @@ spec:
                 secretKeyRef:
                   name: ory-db-credentials
                   key: PORTAL_PASSWORD
+            # PG 18 cluster lives beside the old PG 16 one (pgdata/) on the same PVC.
+            # PGDATA is set explicitly, so the 18 image's /var/lib/postgresql/data
+            # mount check does not apply.
             - name: PGDATA
-              value: /var/lib/postgresql/data/pgdata
+              value: /var/lib/postgresql/data/pg18
           volumeMounts:
             - name: data
               mountPath: /var/lib/postgresql/data
