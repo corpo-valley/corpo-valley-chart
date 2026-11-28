@@ -187,7 +187,7 @@ spec:
         - name: {{ $.Values.image.pullSecret }}
       containers:
         - name: oathkeeper
-          image: oryd/oathkeeper:v0.40
+          image: oryd/oathkeeper:v0.40.9
           args: [serve, --config, /etc/oathkeeper/config/oathkeeper.yaml]
           ports:
             - { name: proxy, containerPort: 4455 }
