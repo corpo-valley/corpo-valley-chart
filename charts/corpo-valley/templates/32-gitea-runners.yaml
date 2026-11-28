@@ -52,17 +52,22 @@ data:
       enabled: true
       dir: /data/cache
     container:
-      # Attach job containers to dind's default bridge (docker0), which carries
-      # the daemon --mtu (see dind args). A per-job network ("") would default to
-      # MTU 1500 and silently drop large downloads on the Calico pod network.
-      # Safe because capacity is 1.
-      network: "bridge"
+      # Empty = one network per job, created and removed by the runner. Runner
+      # 4.0 made "bridge" unsupported for its cache and artifact server. The
+      # MTU fix still holds: the runner copies the daemon --mtu onto each job
+      # network (runner >= 5.0), and dind sets the same MTU as the default for
+      # every bridge network (see dind args).
+      network: ""
       privileged: false
       options: ""
       workdir_parent: ""
       valid_volumes: []
       docker_host: ""
       force_rebuild: false
+      # Wait for the dind sidecar instead of exiting (and restarting) when the
+      # runner container wins the startup race.
+      require_docker: true
+      docker_timeout: 120s
     host:
       workdir_parent: ""
 ---
@@ -101,7 +106,7 @@ spec:
         app: gitea-runner
       {{- if $cooldepsEnabled }}
       annotations:
-        # act_runner reads its config (a mounted ConfigMap) once at startup, so
+        # The runner reads its config (a mounted ConfigMap) once at startup, so
         # a ConfigMap change alone won't repoint a long-lived runner. Roll the
         # StatefulSet whenever the cooldeps registry wiring changes.
         checksum/cooldeps: {{ printf "%s|%v" $cooldepsUrl $cooldepsEnabled | sha256sum }}
@@ -111,7 +116,7 @@ spec:
         - name: {{ $.Values.image.pullSecret }}
       containers:
         - name: act-runner
-          image: gitea/act_runner:0.2.13
+          image: gitea/runner:6.0.1
           imagePullPolicy: IfNotPresent
           env:
             - name: GITEA_INSTANCE_URL
@@ -132,32 +137,40 @@ spec:
             {{- toYaml $.Values.resources.giteaRunnerActRunner | nindent 12 }}
           livenessProbe:
             exec:
-              command: ["pgrep", "act_runner"]
+              # The binary was renamed act_runner -> gitea-runner in runner 1.0.
+              command: ["pgrep", "gitea-runner"]
             initialDelaySeconds: 30
             periodSeconds: 30
         - name: dind
-          image: docker:24-dind
+          image: docker:29.10.1-dind
           imagePullPolicy: IfNotPresent
           args:
             - "--host=unix:///shared/docker.sock"
-            - "--host=tcp://0.0.0.0:2375"
             - "--insecure-registry={{ $registrySvc }}:5000"
             # MTU at/under the Calico pod-network MTU (microk8s VXLAN ~1450; 1400
             # is a safe margin). Without this the dind bridge defaults to 1500,
             # oversized frames are dropped, and large downloads (e.g. the semgrep
             # wheel in the Scan workflow) hang/time out — failing every build.
             - "--mtu=1400"
+            # --mtu only covers the default bridge (docker0). Give every other
+            # bridge network (per-job networks, `docker network create`) the
+            # same MTU by default.
+            - "--default-network-opt=bridge=com.docker.network.driver.mtu=1400"
           securityContext:
             privileged: true
-          env:
-            - { name: DOCKER_TLS_CERTDIR, value: "" }
+          # DOCKER_TLS_CERTDIR is left at the image default, so the entrypoint
+          # serves TCP only with mutual TLS (:2376). The runner and its jobs use
+          # the shared unix socket. Docker 29 delays startup by 15s for a
+          # plain-TCP listener and warns that a later release will refuse it.
           volumeMounts:
             - { name: docker-graph, mountPath: /var/lib/docker }
             - { name: dind-sock, mountPath: /shared }
           resources:
             {{- toYaml $.Values.resources.giteaRunnerDind | nindent 12 }}
           livenessProbe:
-            tcpSocket: { port: 2375 }
+            exec:
+              command: ["docker", "--host=unix:///shared/docker.sock", "info", "--format", "{{ "{{" }}.ServerVersion{{ "}}" }}"]
+            timeoutSeconds: 10
             initialDelaySeconds: 30
             periodSeconds: 30
       volumes:
