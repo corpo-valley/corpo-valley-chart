@@ -35,7 +35,7 @@ spec:
       restartPolicy: Never
       containers:
         - name: register
-          image: oryd/hydra:v2.3.0
+          image: oryd/hydra:v26.2.0
           env:
             - name: HYDRA_ADMIN_URL
               value: "http://{{ $hydraAdmin }}:4445"
