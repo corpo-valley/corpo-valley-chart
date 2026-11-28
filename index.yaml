@@ -3,6 +3,44 @@ entries:
   corpo-valley:
   - annotations:
       artifacthub.io/changes: |
+        - kind: changed
+          description: "Third-party images pinned and bumped within their release lines: oryd/kratos v1.3.0 -> v1.3.1, oryd/keto v0.12 -> v0.14.0 (no new SQL migrations), oryd/oathkeeper v0.40 -> v0.40.9, cloudflare/cloudflared latest -> 2026.11.2, gitea/act_runner 0.2.10 -> 0.2.13 (docker client API 1.44, node24 actions). Floating tags are now exact tags."
+    apiVersion: v2
+    appVersion: v0.16.1
+    created: "2026-11-28T13:30:55.269539613Z"
+    description: 'Corpo Valley platform — a parameterized Helm chart for the single-tenant
+      platform that abstracts code + infra so non-technical users can drive Claude
+      Code safely. Renders the Ory identity stack, the portal, Gitea, dual ArgoCD,
+      registry, MCP gateway, and the per-project bounds (VAPs / AppProjects / NetworkPolicies).  Platform
+      images are built from github.com/corpo-valley/corpo-valley-main and published
+      to ghcr.io/corpo-valley/corpo-valley-*. This chart references them via values
+      but does not require any source from the build repo.  Phase 1 ships `role: all-in-one`
+      — one cluster, single platform instance. The `role: platform` / `role: tenants`
+      modes are scaffolded for a future platform/tenants cluster split but are not
+      yet rendered by this version. '
+    digest: cb026b7daddaea3bad055efeb89c5b285586bdf7ad6fee11d76eeadf1e068625
+    home: https://github.com/corpo-valley/corpo-valley-main
+    keywords:
+    - ory
+    - kratos
+    - hydra
+    - argocd
+    - gitops
+    - mcp
+    - claude-code
+    maintainers:
+    - name: corpo-valley
+      url: https://github.com/corpo-valley
+    name: corpo-valley
+    sources:
+    - https://github.com/corpo-valley/corpo-valley-main
+    - https://github.com/corpo-valley/corpo-valley-chart
+    type: application
+    urls:
+    - https://corpo-valley.github.io/corpo-valley-chart/corpo-valley-0.16.3.tgz
+    version: 0.16.3
+  - annotations:
+      artifacthub.io/changes: |
         - kind: security
           description: "Node2Shell (CVE-2026-111497): portal and mcp-gateway images build on Node 24.22.1 and run on distroless nodejs24-debian13 (Node v24.22.2). New value ingress.rejectBrotliRequestBodies (default true) stamps a configuration-snippet that answers 415 to any request with Content-Encoding: br on the portal, portal-mcp and portal-oauth-dcr-shim Ingresses, and the portal env CV_INGRESS_REJECT_BROTLI_BODIES puts the same guard on generated project Ingresses. Effective only when ingress-nginx allows snippet annotations."
         - kind: added
@@ -11,7 +49,7 @@ entries:
           description: "Regenerating k8s/deployment.yaml (capability toggles) preserves the pinned image tag instead of resetting every container to :bootstrap until the next build; the generator and the pin endpoint share one image-line grammar anchored on the configured registry."
     apiVersion: v2
     appVersion: v0.16.1
-    created: "2026-10-31T11:11:35.945266052Z"
+    created: "2026-11-28T13:30:55.266848923Z"
     description: 'Corpo Valley platform — a parameterized Helm chart for the single-tenant
       platform that abstracts code + infra so non-technical users can drive Claude
       Code safely. Renders the Ory identity stack, the portal, Gitea, dual ArgoCD,
@@ -53,7 +91,7 @@ entries:
           description: "Regenerating k8s/deployment.yaml (capability toggles) preserves the pinned image tag instead of resetting every container to :bootstrap until the next build; the generator and the pin endpoint share one image-line grammar anchored on the configured registry."
     apiVersion: v2
     appVersion: v0.16.1
-    created: "2026-10-31T11:11:35.941807315Z"
+    created: "2026-11-28T13:30:55.26530002Z"
     description: 'Corpo Valley platform — a parameterized Helm chart for the single-tenant
       platform that abstracts code + infra so non-technical users can drive Claude
       Code safely. Renders the Ory identity stack, the portal, Gitea, dual ArgoCD,
@@ -101,7 +139,7 @@ entries:
           description: "Dependency refresh: Node 24 and distroless nodejs24 images, Go 1.27 for cooldeps, express 4.22 / express-rate-limit 8 / pg 8.23 / TypeScript 6; all seven Dependabot alerts resolved."
     apiVersion: v2
     appVersion: v0.15.0
-    created: "2026-10-31T11:11:35.939417313Z"
+    created: "2026-11-28T13:30:55.263947274Z"
     description: 'Corpo Valley platform — a parameterized Helm chart for the single-tenant
       platform that abstracts code + infra so non-technical users can drive Claude
       Code safely. Renders the Ory identity stack, the portal, Gitea, dual ArgoCD,
@@ -167,7 +205,7 @@ entries:
           description: README "Adopting an existing deployment" section documents the StatefulSet immutable-field caveat and the ArgoCD ignoreDifferences + RespectIgnoreDifferences=true backstop
     apiVersion: v2
     appVersion: v0.13.0
-    created: "2026-10-31T11:11:35.937421485Z"
+    created: "2026-11-28T13:30:55.262465852Z"
     description: 'Corpo Valley platform — a parameterized Helm chart for the single-tenant
       platform that abstracts code + infra so non-technical users can drive Claude
       Code safely. Renders the Ory identity stack, the portal, Gitea, dual ArgoCD,
@@ -199,4 +237,4 @@ entries:
     urls:
     - https://corpo-valley.github.io/corpo-valley-chart/corpo-valley-0.13.0.tgz
     version: 0.13.0
-generated: "2026-10-31T11:11:35.935229182Z"
+generated: "2026-11-28T13:30:55.260606389Z"
