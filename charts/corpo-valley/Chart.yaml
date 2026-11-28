@@ -16,8 +16,8 @@ description: |
   platform/tenants cluster split but are not yet rendered by this version.
 
 type: application
-version: 0.17.0
-appVersion: "v0.16.3"
+version: 0.17.1
+appVersion: "v0.16.4"
 
 home: https://github.com/corpo-valley/corpo-valley-main
 sources:
@@ -39,6 +39,8 @@ keywords:
 
 annotations:
   artifacthub.io/changes: |
+    - kind: changed
+      description: "Pins portal and mcp-gateway to v0.16.4 (corpo-valley-main dependency patch release: qs, body-parser and follow-redirects in portal; body-parser and qs in mcp-gateway and the community-center project template). No configuration changes. The Garage pin (v0.17.0) is unchanged."
     - kind: changed
       description: "Per-project Garage pin v0.12.0 (Garage 1.0.1) -> v0.17.0 (Garage 2.6.0); CV_GARAGE_IMAGE and the cv-projects-garage-bounds image pin move together. Garage 1.x is end-of-life upstream. New projects get Garage v2. Running projects keep their image until the image line in their k8s/garage.yaml changes; that upgrade is direct from any 1.x, migrates metadata on first start, and cannot be downgraded. Back up each existing project's Garage volume BEFORE rolling out this chart version, then upgrade projects one at a time: see containers/garage/UPGRADING.md in corpo-valley-main."
     - kind: changed
