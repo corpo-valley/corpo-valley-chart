@@ -44,7 +44,7 @@ spec:
         fsGroup: 1000
       containers:
         - name: gitea
-          image: gitea/gitea:1.22.6-rootless
+          image: gitea/gitea:1.27.3-rootless
           ports:
             - { name: http, containerPort: 3000 }
           env:
@@ -54,6 +54,12 @@ spec:
             - { name: GITEA__server__DISABLE_SSH, value: "true" }
             - { name: GITEA__server__START_SSH_SERVER, value: "false" }
             - { name: GITEA__server__OFFLINE_MODE, value: "true" }
+            # Gitea 1.26 changed the default to "auto", which builds every link
+            # (API html_url/clone_url, Actions run URLs) from the request's Host
+            # header. The portal and runners call Gitea on its in-cluster Service
+            # name, so "auto" would hand users http://gitea.<ns>.svc links.
+            # "never" always uses ROOT_URL — the pre-1.26 result for these callers.
+            - { name: GITEA__server__PUBLIC_URL_DETECTION, value: never }
             - { name: GITEA__service__DISABLE_REGISTRATION, value: "false" }
             - { name: GITEA__service__ALLOW_ONLY_EXTERNAL_REGISTRATION, value: "true" }
             - { name: GITEA__service__SHOW_REGISTRATION_BUTTON, value: "false" }
