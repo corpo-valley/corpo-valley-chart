@@ -16,7 +16,7 @@ description: |
   platform/tenants cluster split but are not yet rendered by this version.
 
 type: application
-version: 0.16.5
+version: 0.16.6
 appVersion: "v0.16.3"
 
 home: https://github.com/corpo-valley/corpo-valley-main
@@ -39,6 +39,8 @@ keywords:
 
 annotations:
   artifacthub.io/changes: |
+    - kind: changed
+      description: "Gitea 1.22.6 -> 1.27.3 (rootless image). Direct upgrade; the database migrates forward on first start (schema 299 -> 342) and cannot be downgraded, so back up the gitea-data volume first. Sets GITEA__server__PUBLIC_URL_DETECTION=never: 1.26 made the default \"auto\", which would build API and Actions links from the in-cluster Service host the portal and runners call instead of ROOT_URL. The portal's Gitea API calls are unchanged; GET /repos/{owner}/{repo}/actions/runs now exists (it returned 404 on 1.22), so the MCP get_ci_logs tool starts returning runs. act_runner 0.2.13 keeps working against 1.27.3."
     - kind: changed
       description: "Pins portal and mcp-gateway to v0.16.3 (corpo-valley-main base-image refresh: Node 24.22.3 builder, refreshed distroless nodejs24 runtime digest, Alpine 3.24). No application or configuration changes. The Garage image pin (v0.12.0) is unchanged."
     - kind: changed
