@@ -16,8 +16,8 @@ description: |
   platform/tenants cluster split but are not yet rendered by this version.
 
 type: application
-version: 0.16.4
-appVersion: "v0.16.1"
+version: 0.16.5
+appVersion: "v0.16.3"
 
 home: https://github.com/corpo-valley/corpo-valley-main
 sources:
@@ -39,6 +39,8 @@ keywords:
 
 annotations:
   artifacthub.io/changes: |
+    - kind: changed
+      description: "Pins portal and mcp-gateway to v0.16.3 (corpo-valley-main base-image refresh: Node 24.22.3 builder, refreshed distroless nodejs24 runtime digest, Alpine 3.24). No application or configuration changes. The Garage image pin (v0.12.0) is unchanged."
     - kind: changed
       description: "In-cluster registry registry:2.8.3 -> registry:3.1.2 (distribution v3). Configuration stays env-only (REGISTRY_STORAGE_FILESYSTEM_ROOTDIRECTORY, REGISTRY_STORAGE_DELETE_ENABLED), so the moved default config path (/etc/distribution/config.yml) and the removed oss/swift drivers do not apply; the filesystem layout under /var/lib/registry is unchanged."
     - kind: changed
