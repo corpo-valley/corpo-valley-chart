@@ -54,7 +54,7 @@ spec:
         - name: {{ $.Values.image.pullSecret }}
       initContainers:
         - name: keto-migrate
-          image: oryd/keto:v0.12
+          image: oryd/keto:v0.14.0
           args: ["migrate", "up", "-y", "--config", "/etc/keto/config/keto.yaml"]
           env:
             - name: DSN
@@ -63,7 +63,7 @@ spec:
             - { name: config, mountPath: /etc/keto/config }
       containers:
         - name: keto
-          image: oryd/keto:v0.12
+          image: oryd/keto:v0.14.0
           args: ["serve", "--config", "/etc/keto/config/keto.yaml"]
           ports:
             - { name: read,  containerPort: 4466 }
