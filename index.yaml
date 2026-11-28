@@ -4,6 +4,8 @@ entries:
   - annotations:
       artifacthub.io/changes: |
         - kind: changed
+          description: "Ory database (ory-postgres: kratos, hydra, keto, portal) PostgreSQL 16 -> 18.7 by dump and restore. A one-shot pg-major-dump init container (postgres:16.16-alpine) dumps the existing pgdata/ cluster offline; the 18.7 container initializes a new pg18/ directory on the same volume (PGDATA moved) and restores the dump before it accepts connections. pgdata/ is left untouched as the rollback (revert the chart). Fresh installs initialize pg18/ directly. Logins and the portal are down for roughly a minute while the pod restarts. The per-project Postgres template (projects.images.postgres) stays on postgres:16-alpine."
+        - kind: changed
           description: "Gitea Actions runner gitea/act_runner:0.2.13 -> gitea/runner:6.0.1 (the project and binary were renamed; requires Gitea >= 1.26.2) and docker:24-dind -> docker:29.10.1-dind. The liveness probe now looks for gitea-runner. Job containers get one network per job (container.network empty) instead of the shared default bridge; the MTU 1400 fix is kept by the runner copying the daemon MTU and by a dockerd --default-network-opt. The runner waits for dind at startup instead of restarting."
         - kind: security
           description: "The dind sidecar no longer serves the Docker API on plain TCP :2375 (unauthenticated root on the pod network). TCP is mutual-TLS only (:2376); the runner uses the shared unix socket, and the dind liveness probe is now docker info over that socket."
@@ -17,7 +19,55 @@ entries:
           description: "Third-party images pinned and bumped within their release lines: oryd/kratos v1.3.0 -> v1.3.1, oryd/keto v0.12 -> v0.14.0 (no new SQL migrations), oryd/oathkeeper v0.40 -> v0.40.9, cloudflare/cloudflared latest -> 2026.11.2, gitea/act_runner 0.2.10 -> 0.2.13 (docker client API 1.44, node24 actions). Floating tags are now exact tags."
     apiVersion: v2
     appVersion: v0.16.3
-    created: "2026-11-28T17:24:46.053446142Z"
+    created: "2026-11-28T17:27:36.327127763Z"
+    description: 'Corpo Valley platform — a parameterized Helm chart for the single-tenant
+      platform that abstracts code + infra so non-technical users can drive Claude
+      Code safely. Renders the Ory identity stack, the portal, Gitea, dual ArgoCD,
+      registry, MCP gateway, and the per-project bounds (VAPs / AppProjects / NetworkPolicies).  Platform
+      images are built from github.com/corpo-valley/corpo-valley-main and published
+      to ghcr.io/corpo-valley/corpo-valley-*. This chart references them via values
+      but does not require any source from the build repo.  Phase 1 ships `role: all-in-one`
+      — one cluster, single platform instance. The `role: platform` / `role: tenants`
+      modes are scaffolded for a future platform/tenants cluster split but are not
+      yet rendered by this version. '
+    digest: 9b1487cfa97235f5f3640430688f48ab8707d56023c7dfadd5675074ae8ada22
+    home: https://github.com/corpo-valley/corpo-valley-main
+    keywords:
+    - ory
+    - kratos
+    - hydra
+    - argocd
+    - gitops
+    - mcp
+    - claude-code
+    maintainers:
+    - name: corpo-valley
+      url: https://github.com/corpo-valley
+    name: corpo-valley
+    sources:
+    - https://github.com/corpo-valley/corpo-valley-main
+    - https://github.com/corpo-valley/corpo-valley-chart
+    type: application
+    urls:
+    - https://corpo-valley.github.io/corpo-valley-chart/corpo-valley-0.16.8.tgz
+    version: 0.16.8
+  - annotations:
+      artifacthub.io/changes: |
+        - kind: changed
+          description: "Gitea Actions runner gitea/act_runner:0.2.13 -> gitea/runner:6.0.1 (the project and binary were renamed; requires Gitea >= 1.26.2) and docker:24-dind -> docker:29.10.1-dind. The liveness probe now looks for gitea-runner. Job containers get one network per job (container.network empty) instead of the shared default bridge; the MTU 1400 fix is kept by the runner copying the daemon MTU and by a dockerd --default-network-opt. The runner waits for dind at startup instead of restarting."
+        - kind: security
+          description: "The dind sidecar no longer serves the Docker API on plain TCP :2375 (unauthenticated root on the pod network). TCP is mutual-TLS only (:2376); the runner uses the shared unix socket, and the dind liveness probe is now docker info over that socket."
+        - kind: changed
+          description: "Gitea 1.22.6 -> 1.27.3 (rootless image). Direct upgrade; the database migrates forward on first start (schema 299 -> 342) and cannot be downgraded, so back up the gitea-data volume first. Sets GITEA__server__PUBLIC_URL_DETECTION=never: 1.26 made the default \"auto\", which would build API and Actions links from the in-cluster Service host the portal and runners call instead of ROOT_URL. The portal's Gitea API calls are unchanged; GET /repos/{owner}/{repo}/actions/runs now exists (it returned 404 on 1.22), so the MCP get_ci_logs tool starts returning runs. act_runner 0.2.13 keeps working against 1.27.3."
+        - kind: changed
+          description: "Pins portal and mcp-gateway to v0.16.3 (corpo-valley-main base-image refresh: Node 24.22.3 builder, refreshed distroless nodejs24 runtime digest, Alpine 3.24). No application or configuration changes. The Garage image pin (v0.12.0) is unchanged."
+        - kind: changed
+          description: "In-cluster registry registry:2.8.3 -> registry:3.1.2 (distribution v3). Configuration stays env-only (REGISTRY_STORAGE_FILESYSTEM_ROOTDIRECTORY, REGISTRY_STORAGE_DELETE_ENABLED), so the moved default config path (/etc/distribution/config.yml) and the removed oss/swift drivers do not apply; the filesystem layout under /var/lib/registry is unchanged."
+        - kind: changed
+          description: "Third-party images pinned and bumped within their release lines: oryd/kratos v1.3.0 -> v1.3.1, oryd/keto v0.12 -> v0.14.0 (no new SQL migrations), oryd/oathkeeper v0.40 -> v0.40.9, cloudflare/cloudflared latest -> 2026.11.2, gitea/act_runner 0.2.10 -> 0.2.13 (docker client API 1.44, node24 actions). Floating tags are now exact tags."
+    apiVersion: v2
+    appVersion: v0.16.3
+    created: "2026-11-28T17:27:36.325176033Z"
     description: 'Corpo Valley platform — a parameterized Helm chart for the single-tenant
       platform that abstracts code + infra so non-technical users can drive Claude
       Code safely. Renders the Ory identity stack, the portal, Gitea, dual ArgoCD,
@@ -61,7 +111,7 @@ entries:
           description: "Third-party images pinned and bumped within their release lines: oryd/kratos v1.3.0 -> v1.3.1, oryd/keto v0.12 -> v0.14.0 (no new SQL migrations), oryd/oathkeeper v0.40 -> v0.40.9, cloudflare/cloudflared latest -> 2026.11.2, gitea/act_runner 0.2.10 -> 0.2.13 (docker client API 1.44, node24 actions). Floating tags are now exact tags."
     apiVersion: v2
     appVersion: v0.16.3
-    created: "2026-11-28T17:24:46.050922281Z"
+    created: "2026-11-28T17:27:36.322176379Z"
     description: 'Corpo Valley platform — a parameterized Helm chart for the single-tenant
       platform that abstracts code + infra so non-technical users can drive Claude
       Code safely. Renders the Ory identity stack, the portal, Gitea, dual ArgoCD,
@@ -103,7 +153,7 @@ entries:
           description: "Third-party images pinned and bumped within their release lines: oryd/kratos v1.3.0 -> v1.3.1, oryd/keto v0.12 -> v0.14.0 (no new SQL migrations), oryd/oathkeeper v0.40 -> v0.40.9, cloudflare/cloudflared latest -> 2026.11.2, gitea/act_runner 0.2.10 -> 0.2.13 (docker client API 1.44, node24 actions). Floating tags are now exact tags."
     apiVersion: v2
     appVersion: v0.16.3
-    created: "2026-11-28T17:24:46.049482899Z"
+    created: "2026-11-28T17:27:36.320166851Z"
     description: 'Corpo Valley platform — a parameterized Helm chart for the single-tenant
       platform that abstracts code + infra so non-technical users can drive Claude
       Code safely. Renders the Ory identity stack, the portal, Gitea, dual ArgoCD,
@@ -143,7 +193,7 @@ entries:
           description: "Third-party images pinned and bumped within their release lines: oryd/kratos v1.3.0 -> v1.3.1, oryd/keto v0.12 -> v0.14.0 (no new SQL migrations), oryd/oathkeeper v0.40 -> v0.40.9, cloudflare/cloudflared latest -> 2026.11.2, gitea/act_runner 0.2.10 -> 0.2.13 (docker client API 1.44, node24 actions). Floating tags are now exact tags."
     apiVersion: v2
     appVersion: v0.16.1
-    created: "2026-11-28T17:24:46.04808375Z"
+    created: "2026-11-28T17:27:36.318288628Z"
     description: 'Corpo Valley platform — a parameterized Helm chart for the single-tenant
       platform that abstracts code + infra so non-technical users can drive Claude
       Code safely. Renders the Ory identity stack, the portal, Gitea, dual ArgoCD,
@@ -181,7 +231,7 @@ entries:
           description: "Third-party images pinned and bumped within their release lines: oryd/kratos v1.3.0 -> v1.3.1, oryd/keto v0.12 -> v0.14.0 (no new SQL migrations), oryd/oathkeeper v0.40 -> v0.40.9, cloudflare/cloudflared latest -> 2026.11.2, gitea/act_runner 0.2.10 -> 0.2.13 (docker client API 1.44, node24 actions). Floating tags are now exact tags."
     apiVersion: v2
     appVersion: v0.16.1
-    created: "2026-11-28T17:24:46.046568481Z"
+    created: "2026-11-28T17:27:36.316237082Z"
     description: 'Corpo Valley platform — a parameterized Helm chart for the single-tenant
       platform that abstracts code + infra so non-technical users can drive Claude
       Code safely. Renders the Ory identity stack, the portal, Gitea, dual ArgoCD,
@@ -223,7 +273,7 @@ entries:
           description: "Regenerating k8s/deployment.yaml (capability toggles) preserves the pinned image tag instead of resetting every container to :bootstrap until the next build; the generator and the pin endpoint share one image-line grammar anchored on the configured registry."
     apiVersion: v2
     appVersion: v0.16.1
-    created: "2026-11-28T17:24:46.044091553Z"
+    created: "2026-11-28T17:27:36.312772655Z"
     description: 'Corpo Valley platform — a parameterized Helm chart for the single-tenant
       platform that abstracts code + infra so non-technical users can drive Claude
       Code safely. Renders the Ory identity stack, the portal, Gitea, dual ArgoCD,
@@ -265,7 +315,7 @@ entries:
           description: "Regenerating k8s/deployment.yaml (capability toggles) preserves the pinned image tag instead of resetting every container to :bootstrap until the next build; the generator and the pin endpoint share one image-line grammar anchored on the configured registry."
     apiVersion: v2
     appVersion: v0.16.1
-    created: "2026-11-28T17:24:46.04249472Z"
+    created: "2026-11-28T17:27:36.310506669Z"
     description: 'Corpo Valley platform — a parameterized Helm chart for the single-tenant
       platform that abstracts code + infra so non-technical users can drive Claude
       Code safely. Renders the Ory identity stack, the portal, Gitea, dual ArgoCD,
@@ -313,7 +363,7 @@ entries:
           description: "Dependency refresh: Node 24 and distroless nodejs24 images, Go 1.27 for cooldeps, express 4.22 / express-rate-limit 8 / pg 8.23 / TypeScript 6; all seven Dependabot alerts resolved."
     apiVersion: v2
     appVersion: v0.15.0
-    created: "2026-11-28T17:24:46.041083922Z"
+    created: "2026-11-28T17:27:36.308546794Z"
     description: 'Corpo Valley platform — a parameterized Helm chart for the single-tenant
       platform that abstracts code + infra so non-technical users can drive Claude
       Code safely. Renders the Ory identity stack, the portal, Gitea, dual ArgoCD,
@@ -379,7 +429,7 @@ entries:
           description: README "Adopting an existing deployment" section documents the StatefulSet immutable-field caveat and the ArgoCD ignoreDifferences + RespectIgnoreDifferences=true backstop
     apiVersion: v2
     appVersion: v0.13.0
-    created: "2026-11-28T17:24:46.039658378Z"
+    created: "2026-11-28T17:27:36.306621854Z"
     description: 'Corpo Valley platform — a parameterized Helm chart for the single-tenant
       platform that abstracts code + infra so non-technical users can drive Claude
       Code safely. Renders the Ory identity stack, the portal, Gitea, dual ArgoCD,
@@ -411,4 +461,4 @@ entries:
     urls:
     - https://corpo-valley.github.io/corpo-valley-chart/corpo-valley-0.13.0.tgz
     version: 0.13.0
-generated: "2026-11-28T17:24:46.037655027Z"
+generated: "2026-11-28T17:27:36.303360422Z"
