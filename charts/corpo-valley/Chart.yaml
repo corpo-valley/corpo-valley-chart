@@ -40,4 +40,4 @@ keywords:
 annotations:
   artifacthub.io/changes: |
     - kind: changed
-      description: "Third-party images pinned and bumped within their release lines: oryd/kratos v1.3.0 -> v1.3.1, oryd/keto v0.12 -> v0.14.0 (no new SQL migrations), oryd/oathkeeper v0.40 -> v0.40.9, cloudflare/cloudflared latest -> 2026.11.2. Floating tags are now exact tags."
+      description: "Third-party images pinned and bumped within their release lines: oryd/kratos v1.3.0 -> v1.3.1, oryd/keto v0.12 -> v0.14.0 (no new SQL migrations), oryd/oathkeeper v0.40 -> v0.40.9, cloudflare/cloudflared latest -> 2026.11.2, gitea/act_runner 0.2.10 -> 0.2.13 (docker client API 1.44, node24 actions). Floating tags are now exact tags."
