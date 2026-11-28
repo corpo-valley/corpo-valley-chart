@@ -16,7 +16,7 @@ description: |
   platform/tenants cluster split but are not yet rendered by this version.
 
 type: application
-version: 0.16.3
+version: 0.16.4
 appVersion: "v0.16.1"
 
 home: https://github.com/corpo-valley/corpo-valley-main
@@ -39,5 +39,7 @@ keywords:
 
 annotations:
   artifacthub.io/changes: |
+    - kind: changed
+      description: "In-cluster registry registry:2.8.3 -> registry:3.1.2 (distribution v3). Configuration stays env-only (REGISTRY_STORAGE_FILESYSTEM_ROOTDIRECTORY, REGISTRY_STORAGE_DELETE_ENABLED), so the moved default config path (/etc/distribution/config.yml) and the removed oss/swift drivers do not apply; the filesystem layout under /var/lib/registry is unchanged."
     - kind: changed
       description: "Third-party images pinned and bumped within their release lines: oryd/kratos v1.3.0 -> v1.3.1, oryd/keto v0.12 -> v0.14.0 (no new SQL migrations), oryd/oathkeeper v0.40 -> v0.40.9, cloudflare/cloudflared latest -> 2026.11.2, gitea/act_runner 0.2.10 -> 0.2.13 (docker client API 1.44, node24 actions). Floating tags are now exact tags."
