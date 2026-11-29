@@ -305,6 +305,61 @@ by the install steps above:
 (`helm.sh/resource-policy: keep`): it holds an ArgoCD the chart did not
 install and every project Application. Delete it yourself if you mean to.
 
+## What the portal service account may write
+
+The portal creates project namespaces at runtime, so its RBAC
+(`templates/20-portal.yaml`) is cluster-wide. Two ValidatingAdmissionPolicies
+in `templates/64-cv-platform-portal-bounds.yaml` bound what that service
+account (`portal` in `cv-portal`) can do with it, whatever the portal's own
+code asks for:
+
+- `cv-platform-portal-write-bounds`: every write (create, update, patch,
+  delete, and connect) must land in a **project namespace**, which is a
+  namespace that carries `corpo-valley.com/tenant=true` (the label the portal
+  stamps when it creates one) and whose name is not a platform or system name
+  (`cv-*`, `kube-*`, `default`, `argocd`, `ingress`, `ingress-nginx`,
+  `ingress-controller`, `cluster.ingressNamespace`). The label is read from the
+  namespace as it is in the cluster:
+  - creating a namespace needs the label and a name that is not reserved;
+  - patching or deleting a namespace needs the label already on it, and a
+    patch must keep it;
+  - anything namespaced needs the label on its namespace.
+
+  Outside project namespaces the portal may only write: Applications in
+  `cv-projects-argocd`; the `cooldeps-config` ConfigMap and the `cooldeps`
+  Deployment in `cv-cooldeps` (update only, with `cooldeps.enabled`); and
+  reach the sealed-secrets controller's certificate through the API server's
+  service proxy in `kube-system`.
+- `cv-platform-portal-pvc-bounds`: no PersistentVolumeClaim delete in a
+  platform or system namespace.
+
+Both fail closed (`failurePolicy: Fail`) and match only the portal service
+account. A refused write is recorded on the API audit event (annotation
+`validation.policy.admission.k8s.io/validation_failure`).
+
+Not covered: reads. Admission is never called for get, list or watch, so what
+the portal can read (pods, logs, ConfigMaps and the other kinds in
+`cv-projects-reader`, in every namespace) is bounded by RBAC alone. Nor does
+the policy limit what the portal writes *inside* a project namespace beyond
+its RBAC.
+
+## Upgrading to 0.17.7 or later
+
+The portal can no longer patch or delete a namespace that does not carry
+`corpo-valley.com/tenant=true`. Every namespace the portal created has it. If
+a project namespace predates the label, or was created by hand, add the label
+before upgrading, or the project cannot be deleted, re-sealed or have its
+baseline reconciled until you do:
+
+```bash
+kubectl get ns -l corpo-valley.com/tenant=true      # compare with Admin > All projects
+kubectl label ns <slug> corpo-valley.com/tenant=true
+```
+
+To watch before enforcing, apply the binding with
+`validationActions: [Warn, Audit]` first and look for the audit annotation
+above on requests by `system:serviceaccount:cv-portal:portal`.
+
 ## Upgrading to 0.17.6 or later from 0.17.5
 
 0.17.6 narrows the projects ArgoCD application controller's ClusterRole (no
@@ -414,7 +469,8 @@ charts/corpo-valley/      # THE CHART (packaged + published to the gh-pages repo
     21-mcp-gateway.yaml                   # MCP-gateway Deployment + NetworkPolicies
     30-gitea.yaml / 31-gitea-oidc.yaml / 32-gitea-runners.yaml
     40-registry.yaml / 50-cloudflared.yaml / 60-appprojects.yaml
-    61..65-cv-*.yaml                      # VAPs + platform NetworkPolicies that fence projects
+    61..66-cv-*.yaml                      # VAPs + platform NetworkPolicies that fence projects
+    64-cv-platform-portal-bounds.yaml     # VAPs that fence the portal service account's writes
 .github/workflows/
   publish-chart.yaml      # packages + publishes the chart to the gh-pages Helm repo
   lint-chart.yaml         # helm lint + render on PRs touching charts/**; script test on scripts/**
