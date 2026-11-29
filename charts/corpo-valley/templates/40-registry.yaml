@@ -37,6 +37,8 @@ spec:
       labels:
         app: registry
     spec:
+      # Nothing in this pod calls the Kubernetes API: do not mount a service account token.
+      automountServiceAccountToken: false
       containers:
         - name: registry
           image: registry:3.1.2
