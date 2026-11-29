@@ -1,7 +1,29 @@
 {{/*
   ValidatingAdmissionPolicies that fence per-project ArgoCD writes.
-  Five policies + bindings. Active in both role=platform and role=tenants —
+  Six policies + bindings. Active in both role=platform and role=tenants —
   they live wherever the projects-argocd controller targets a cluster.
+
+  What a "project namespace" is comes from ONE place, the cv.cel.* helpers in
+  _helpers.tpl, which the portal fence (64) uses too: the live namespace carries
+  corpo-valley.com/tenant=true and its name is not reserved.
+
+    (1) cv-projects-app-bounds             Application: destination == name, not a reserved name, in-cluster
+    (2) cv-projects-resource-bounds        tracking-id app == namespace, not a reserved name
+    (3) cv-projects-namespace-bounds       no reserved names via CreateNamespace
+    (4) cv-projects-ingress-bounds         host + auth-url
+    (5) cv-projects-cluster-scoped-bounds  nothing cluster-scoped but Namespace
+    (6) cv-projects-controller-write-bounds
+        EVERY namespaced write by the controller (create, update, delete,
+        connect; any API group, subresources included) must land in a project
+        namespace, or in the controller's own namespace (where its Role bounds
+        it). (1) and (2) check names only, so an Application named after an
+        existing namespace that is not a project (another team's, an add-on's)
+        would pass them; (6) reads the label from the live namespace, which
+        nobody but the portal's sealed create puts there. In its own namespace
+        the controller may only create or change Applications of the projects
+        AppProject, so (1) always applies to them.
+        (2), (4), 62, 63 and 66 check the CONTENT of what the controller writes;
+        (6) is the one place that decides WHERE it may write.
 */}}
 {{- if include "cv.role.tenants" . }}
 {{- $projectsArgocdNs := include "cv.ns" (list $ $.Values.argocd.projectsArgocd.nsLogical) }}
@@ -10,9 +32,6 @@
 {{- $projectsHostSuffix := include "cv.projectsHostSuffix" $ }}
 {{- $oryNs := include "cv.ns" (list $ "ory") }}
 {{- $portalSvc := include "cv.svc" (list $ "portal" "portal") }}
-{{- $nsPrefix := $.Values.namespacePrefix }}
-{{- $platformDenylist := list "default" "argocd" "ingress-nginx" "ingress-controller" }}
-{{- $platformDenylistCEL := printf "['%s']" (join "','" $platformDenylist) }}
 ---
 # (1) Per-Application bounds: destination.namespace == metadata.name, in-cluster API, not a platform ns.
 apiVersion: admissionregistration.k8s.io/v1
@@ -35,7 +54,7 @@ spec:
   validations:
     - expression: "has(object.spec.destination.namespace) && object.spec.destination.namespace == object.metadata.name"
       messageExpression: "'Project Application destination.namespace must equal the Application name (got namespace=' + (has(object.spec.destination.namespace) ? object.spec.destination.namespace : '<unset>') + ', name=' + object.metadata.name + ').'"
-    - expression: "!object.spec.destination.namespace.startsWith('{{ $nsPrefix }}') && !object.spec.destination.namespace.startsWith('kube-') && !(object.spec.destination.namespace in {{ $platformDenylistCEL }})"
+    - expression: "!{{ include "cv.cel.reservedNamespace" (list $ "object.spec.destination.namespace") }}"
       message: "Project Application destination.namespace must not be a platform / system namespace."
     - expression: "(!has(object.spec.destination.server) || object.spec.destination.server == 'https://kubernetes.default.svc') && (!has(object.spec.destination.name) || object.spec.destination.name == 'in-cluster')"
       message: "Project Application destination must be the in-cluster Kubernetes API."
@@ -81,7 +100,7 @@ spec:
   validations:
     - expression: "variables.app != '' && variables.app == object.metadata.namespace"
       messageExpression: "'Project ArgoCD may only deploy resources into its slug namespace (app=' + variables.app + ', namespace=' + object.metadata.namespace + ').'"
-    - expression: "!object.metadata.namespace.startsWith('{{ $nsPrefix }}') && !object.metadata.namespace.startsWith('kube-') && !(object.metadata.namespace in {{ $platformDenylistCEL }})"
+    - expression: "!{{ include "cv.cel.reservedNamespace" (list $ "object.metadata.namespace") }}"
       message: "Project ArgoCD cannot deploy resources into a platform / system namespace."
 ---
 apiVersion: admissionregistration.k8s.io/v1
@@ -113,7 +132,7 @@ spec:
     - name: only-projects-argocd-controller
       expression: "request.userInfo.username == '{{ $controllerSa }}'"
   validations:
-    - expression: "!object.metadata.name.startsWith('{{ $nsPrefix }}') && !object.metadata.name.startsWith('kube-') && !(object.metadata.name in {{ $platformDenylistCEL }})"
+    - expression: "!{{ include "cv.cel.reservedNamespace" (list $ "object.metadata.name") }}"
       message: "Project ArgoCD cannot create platform / system namespaces."
 ---
 apiVersion: admissionregistration.k8s.io/v1
@@ -203,4 +222,48 @@ metadata:
 spec:
   policyName: cv-projects-cluster-scoped-bounds
   validationActions: [Deny]
+---
+# (6) Controller write bounds — every namespaced write lands in a project namespace (live tenant label), or in the controller's own namespace.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: cv-projects-controller-write-bounds
+  labels:
+    {{- include "cv.labels" $ | nindent 4 }}
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: ["*"]
+        apiVersions: ["*"]
+        operations: ["CREATE", "UPDATE", "DELETE", "CONNECT"]
+        resources: ["*/*"]
+        scope: Namespaced
+  matchConditions:
+    - name: only-projects-argocd-controller
+      expression: "request.userInfo.username == '{{ $controllerSa }}'"
+  variables:
+    - name: projectNamespace
+      expression: "{{ include "cv.cel.projectNamespace" $ }}"
+    - name: ownNamespace
+      expression: "request.namespace == '{{ $projectsArgocdNs }}'"
+    - name: ownApplicationWrite
+      expression: "variables.ownNamespace && request.resource.group == 'argoproj.io' && request.resource.resource == 'applications' && request.operation in ['CREATE', 'UPDATE']"
+  validations:
+    - expression: "variables.projectNamespace || variables.ownNamespace"
+      messageExpression: "'Project ArgoCD may only write inside project namespaces (corpo-valley.com/tenant=true on the namespace, not a platform / system name) or its own namespace (got ' + request.operation + ' ' + request.resource.resource + ' in namespace=' + request.namespace + ').'"
+    - expression: "!variables.ownApplicationWrite || (has(object.spec.project) && object.spec.project == '{{ $appProject }}')"
+      message: "Project ArgoCD may only create or change Applications of the {{ $appProject }} AppProject."
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: cv-projects-controller-write-bounds
+  labels:
+    {{- include "cv.labels" $ | nindent 4 }}
+spec:
+  policyName: cv-projects-controller-write-bounds
+  # Deny refuses the write; Audit also records the refusal on the API audit
+  # event (annotation validation.policy.admission.k8s.io/validation_failure).
+  validationActions: [Deny, Audit]
 {{- end }}

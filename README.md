@@ -318,7 +318,8 @@ code asks for:
   namespace that carries `corpo-valley.com/tenant=true` (the label the portal
   stamps when it creates one) and whose name is not a platform or system name
   (`cv-*`, `kube-*`, `default`, `argocd`, `ingress`, `ingress-nginx`,
-  `ingress-controller`, `cluster.ingressNamespace`). The label is read from the
+  `ingress-controller`, `cluster.ingressNamespace`, and anything in
+  `cluster.reservedNamespaces`). The label is read from the
   namespace as it is in the cluster:
   - creating a namespace needs the label and a name that is not reserved;
   - patching or deleting a namespace needs the label already on it, and a
@@ -337,11 +338,49 @@ Both fail closed (`failurePolicy: Fail`) and match only the portal service
 account. A refused write is recorded on the API audit event (annotation
 `validation.policy.admission.k8s.io/validation_failure`).
 
+### The projects ArgoCD controller is held to the same namespaces
+
+`cv-projects-controller-write-bounds` (`templates/61-cv-projects-policies.yaml`)
+applies the same definition of a project namespace to the projects ArgoCD
+application controller: every namespaced write it makes (create, update,
+delete, connect, any API group) must land in a namespace that carries
+`corpo-valley.com/tenant=true` and is not reserved, or in its own namespace.
+The older `cv-projects-*` policies check names and tracking ids only, so an
+Application named after an existing namespace that is not a project passed
+them, and deletes were not checked at all. In its own namespace the controller
+may only create or change Applications of the `projects` AppProject.
+
+Both fences take the definition from one place, the `cv.cel.*` helpers in
+`templates/_helpers.tpl`.
+
+### Reserving names for software you install later
+
+The label protects every namespace that already exists. A name nobody has
+taken yet is protected only if it is reserved, so list the namespaces of
+software you run or plan to install:
+
+```yaml
+cluster:
+  reservedNamespaces: [cert-manager, monitoring]
+```
+
+Neither the portal nor the projects ArgoCD can then create, or write into, a
+namespace with one of those names. The portal's own project-name check does not
+read this list: a project given a listed name is refused when its namespace is
+created, and the half-made project has to be deleted in the portal.
+
 Not covered: reads. Admission is never called for get, list or watch, so what
 the portal can read (pods, logs, ConfigMaps and the other kinds in
 `cv-projects-reader`, in every namespace) is bounded by RBAC alone. Nor does
 the policy limit what the portal writes *inside* a project namespace beyond
 its RBAC.
+
+## Upgrading to 0.17.8 or later
+
+The projects ArgoCD can no longer write into a namespace that does not carry
+`corpo-valley.com/tenant=true`. The check under "Upgrading to 0.17.7" covers
+this too: a project whose namespace lacks the label stops syncing (its
+Application reports the refused write) until the namespace is labelled.
 
 ## Upgrading to 0.17.7 or later
 

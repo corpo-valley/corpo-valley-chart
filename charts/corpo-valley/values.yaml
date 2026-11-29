@@ -247,6 +247,16 @@ cluster:
   # `kube-system` for a default k3s Traefik, etc. Getting this wrong blocks all
   # inbound traffic to tenant sites.
   ingressNamespace: ingress
+  # Extra namespace NAMES that can never be a project namespace, on top of the
+  # built-in ones (<namespacePrefix>*, kube-*, default, argocd, ingress,
+  # ingress-nginx, ingress-controller, ingressNamespace above). The admission
+  # policies refuse the portal creating a namespace with one of these names and
+  # refuse the portal and the projects ArgoCD writing into one. List the
+  # namespaces of software you run or plan to install on this cluster, so a
+  # project can never claim the name first, e.g. [cert-manager, monitoring].
+  # (A namespace that already exists is protected without being listed: it does
+  # not carry the tenant label.)
+  reservedNamespaces: []
   # The portal fetches the controller's public cert through the API server's
   # service-proxy (authenticated + TLS-verified), so no SPKI pin is needed — key
   # rotation propagates automatically. The chart grants the portal SA GET on the

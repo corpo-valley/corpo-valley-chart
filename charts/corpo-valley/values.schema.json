@@ -196,6 +196,11 @@
         "podCIDR":     { "type": "string" },
         "serviceCIDR": { "type": "string" },
         "nodeCIDR":    { "type": "string" },
+        "reservedNamespaces": {
+          "type": "array",
+          "items": { "type": "string", "pattern": "^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$" },
+          "description": "Extra namespace names that can never be a project namespace (admission policies). E.g. cert-manager, monitoring."
+        },
         "ingressNamespace": { "type": "string", "description": "Namespace of the ingress controller, admitted by the per-project ingress NetworkPolicy. Default 'ingress' (microk8s addon); e.g. 'ingress-nginx' on EKS." },
         "sealedSecretsControllerUrl": { "type": "string", "description": "In-cluster URL of the sealed-secrets controller. The portal fetches its public cert through the API server's service-proxy (authenticated), so no SPKI pin is required." }
       }

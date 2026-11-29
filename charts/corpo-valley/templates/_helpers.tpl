@@ -101,6 +101,46 @@ nginx.ingress.kubernetes.io/configuration-snippet: |
 {{- end -}}
 {{- end -}}
 
+{{/*
+  ----------------------------------------------------------------------------
+  "Project namespace", as CEL. ONE definition, shared by every admission policy
+  that fences a writer to project namespaces: the projects ArgoCD controller
+  (61) and the portal ServiceAccount (64). Change it here, never in a policy.
+
+  A project namespace
+    - carries corpo-valley.com/tenant=true on the LIVE namespace object (the
+      label the portal stamps when it seals a namespace; TENANT_NS_LABELS in the
+      portal's services/k8s.ts), and
+    - does not have a reserved name.
+  ----------------------------------------------------------------------------
+*/}}
+
+{{/* CEL: is the namespace NAME reserved (never a project namespace)?
+     The <namespacePrefix>* family, kube-*, the fixed platform names, the
+     ingress controller namespace, and cluster.reservedNamespaces.
+     Usage: {{ include "cv.cel.reservedNamespace" (list $ "request.namespace") }}
+     The second argument is the CEL expression that yields the name. */}}
+{{- define "cv.cel.reservedNamespace" -}}
+{{- $root := index . 0 -}}
+{{- $x := index . 1 -}}
+{{- $fixed := list "default" "argocd" "ingress-nginx" "ingress-controller" "ingress" ($root.Values.cluster.ingressNamespace | default "ingress") -}}
+{{- $names := concat $fixed ($root.Values.cluster.reservedNamespaces | default list) | uniq -}}
+({{ $x }} == '' || {{ $x }}.startsWith('{{ $root.Values.namespacePrefix }}') || {{ $x }}.startsWith('kube-') || {{ $x }} in ['{{ join "','" $names }}'])
+{{- end -}}
+
+{{/* CEL: does this Namespace object carry the tenant label? Null-safe.
+     Usage: {{ include "cv.cel.tenantLabelled" "namespaceObject" }}
+     The argument is the CEL expression that yields the Namespace (or null). */}}
+{{- define "cv.cel.tenantLabelled" -}}
+({{ . }} != null && has({{ . }}.metadata.labels) && 'corpo-valley.com/tenant' in {{ . }}.metadata.labels && {{ . }}.metadata.labels['corpo-valley.com/tenant'] == 'true')
+{{- end -}}
+
+{{/* CEL: is the namespace of this (namespaced) request a project namespace?
+     Usage: {{ include "cv.cel.projectNamespace" $ }} */}}
+{{- define "cv.cel.projectNamespace" -}}
+({{ include "cv.cel.tenantLabelled" "namespaceObject" }} && !{{ include "cv.cel.reservedNamespace" (list . "request.namespace") }})
+{{- end -}}
+
 {{/* Whether the current role renders the platform tier (Ory/portal/gitea/etc.) */}}
 {{- define "cv.role.platform" -}}
 {{- $r := .Values.role -}}
