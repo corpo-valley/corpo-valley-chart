@@ -121,6 +121,59 @@ roleRef:
   kind: ClusterRole
   name: cv-projects-postgres-pvc-deleter
 ---
+{{/*
+  Tenant reconcile. The portal reads and patches the per-project quota and
+  limits (Admin > Resources), grows the capability volumes and restarts their
+  StatefulSets (storage resize), and can drop the Garage volume. Every rule is
+  pinned to the fixed object names the portal manages. These calls were only
+  ever exercised on clusters without RBAC enforcement, where nothing is refused.
+*/}}
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: cv-projects-tenant-reconciler
+  labels:
+    {{- include "cv.labels" $ | nindent 4 }}
+rules:
+  - apiGroups: [""]
+    resources: ["resourcequotas"]
+    resourceNames: ["cv-tenant-quota"]
+    verbs: ["get", "patch"]
+  - apiGroups: [""]
+    resources: ["limitranges"]
+    resourceNames: ["cv-tenant-limits"]
+    verbs: ["get", "patch"]
+  - apiGroups: [""]
+    resources: ["persistentvolumeclaims"]
+    resourceNames: ["data-postgres-0", "data-garage-0"]
+    verbs: ["patch"]
+  - apiGroups: [""]
+    resources: ["persistentvolumeclaims"]
+    resourceNames: ["data-garage-0"]
+    verbs: ["delete"]
+  - apiGroups: ["apps"]
+    resources: ["statefulsets"]
+    resourceNames: ["postgres", "garage"]
+    verbs: ["patch"]
+  - apiGroups: ["storage.k8s.io"]
+    resources: ["storageclasses"]
+    verbs: ["get"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: portal-projects-tenant-reconciler
+  labels:
+    {{- include "cv.labels" $ | nindent 4 }}
+subjects:
+  - kind: ServiceAccount
+    name: portal
+    namespace: {{ $ns }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: cv-projects-tenant-reconciler
+---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata:

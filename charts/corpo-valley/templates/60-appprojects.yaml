@@ -69,5 +69,47 @@ spec:
     - { group: autoscaling,         kind: '*' }
     - { group: batch,               kind: '*' }
     - { group: bitnami.com,         kind: SealedSecret }
+---
+# Cluster access for the projects ArgoCD application controller. Argo's
+# namespace-install manifest grants it nothing outside its own namespace, yet
+# it deploys every project into that project's namespace. Same kinds as the
+# AppProject's namespaceResourceWhitelist above, and nothing else; keep the two
+# lists in step. Pair with `resource.respectRBAC: normal` in that ArgoCD's
+# argocd-cm so the controller only watches what it may list.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: cv-projects-argocd-application-controller
+  labels:
+    {{- include "cv.labels" $ | nindent 4 }}
+rules:
+  - apiGroups: ["", "apps", "autoscaling", "batch"]
+    resources: ["*"]
+    verbs: ["*"]
+  - apiGroups: ["networking.k8s.io"]
+    resources: ["ingresses"]
+    verbs: ["*"]
+  - apiGroups: ["bitnami.com"]
+    resources: ["sealedsecrets"]
+    verbs: ["*"]
+  # Read-only, for the resource tree and health of what a project runs.
+  - apiGroups: ["networking.k8s.io"]
+    resources: ["networkpolicies"]
+    verbs: ["get", "list", "watch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: cv-projects-argocd-application-controller
+  labels:
+    {{- include "cv.labels" $ | nindent 4 }}
+subjects:
+  - kind: ServiceAccount
+    name: argocd-application-controller
+    namespace: {{ $projectsArgocdNs }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: cv-projects-argocd-application-controller
 {{- end }}
 {{- end }}

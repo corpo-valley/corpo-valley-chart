@@ -55,6 +55,11 @@ helm upgrade --install ingress-nginx ingress-nginx/ingress-nginx \
 kubectl create namespace cv-projects-argocd
 kubectl apply -n cv-projects-argocd \
   -f https://raw.githubusercontent.com/argoproj/argo-cd/v3.2.3/manifests/namespace-install.yaml
+# namespace-install grants the controller nothing outside its own namespace.
+# The chart adds a ClusterRole for the kinds a project may use; this setting
+# makes the controller watch only those (needed when the cluster enforces RBAC).
+kubectl -n cv-projects-argocd patch configmap argocd-cm --type merge \
+  -p '{"data":{"resource.respectRBAC":"normal"}}'
 
 # (optional) platform ArgoCD in `argocd` — only if you want the platform
 # itself GitOps-reconciled. A plain `helm install` works without it; if you

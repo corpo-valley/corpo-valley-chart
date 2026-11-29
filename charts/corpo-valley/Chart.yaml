@@ -16,7 +16,7 @@ description: |
   platform/tenants cluster split but are not yet rendered by this version.
 
 type: application
-version: 0.17.4
+version: 0.17.5
 appVersion: "v0.17.2"
 
 home: https://github.com/corpo-valley/corpo-valley-main
@@ -39,6 +39,10 @@ keywords:
 
 annotations:
   artifacthub.io/changes: |
+    - kind: fixed
+      description: "The portal service account can now do what its Admin > Resources and storage-resize code already does: read and patch the cv-tenant-quota ResourceQuota and cv-tenant-limits LimitRange, patch the data-postgres-0 and data-garage-0 volumes, patch the postgres and garage StatefulSets, delete data-garage-0, and read StorageClasses (new ClusterRole cv-projects-tenant-reconciler, every rule pinned to those object names). These rights were missing; on a cluster that enforces RBAC those features answered 403. Clusters whose API server does not enforce RBAC never showed the gap."
+    - kind: added
+      description: "ClusterRole and binding cv-projects-argocd-application-controller for the projects Argo CD application controller, limited to the kinds the projects AppProject lets a project use. Argo's namespace-install manifest grants that controller nothing outside its own namespace, so on a cluster that enforces RBAC no project could be deployed. Set resource.respectRBAC: normal in the projects Argo CD argocd-cm so the controller only watches what it may list (see README)."
     - kind: security
       description: "Platform pods that never call the Kubernetes API no longer mount a service account token (automountServiceAccountToken: false on the pod spec): ory-postgres, kratos, hydra, keto, oathkeeper, the register-gitea-client hook Job, mcp-gateway, gitea, the Actions runner (both containers), registry, cooldeps and cloudflare-tunnel. They ran as their namespace's default service account, so a compromised container could present that token to the API server. The portal keeps its token: it runs as the portal service account and calls the API by design. Upgrading restarts every listed workload once (a short sign-in blip for the Ory services; tens of seconds for the single-replica ory-postgres and gitea). No configuration changes."
     - kind: security
