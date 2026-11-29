@@ -62,20 +62,53 @@ spec:
     - server: https://kubernetes.default.svc
       namespace: '*'
   clusterResourceWhitelist: []
+  # Explicit kinds, no wildcards. A wildcard on the core group would let a
+  # repository carry a Secret (secrets reach a project only as a SealedSecret),
+  # a ResourceQuota or LimitRange (the portal owns the tenant quota), a
+  # ServiceAccount or an Endpoints object. NetworkPolicy is left out on
+  # purpose: policies are additive, so a tenant-supplied one could re-open the
+  # egress the platform locks down.
+  # Keep this list in step with the ClusterRole below.
   namespaceResourceWhitelist:
-    - { group: '',                  kind: '*' }
-    - { group: apps,                kind: '*' }
+    # What a project repository may declare (the ClusterRole's "manage" rules).
+    - { group: '',                  kind: Service }
+    - { group: '',                  kind: ConfigMap }
+    - { group: '',                  kind: PersistentVolumeClaim }
+    - { group: apps,                kind: Deployment }
+    - { group: apps,                kind: StatefulSet }
     - { group: networking.k8s.io,   kind: Ingress }
-    - { group: autoscaling,         kind: '*' }
-    - { group: batch,               kind: '*' }
+    - { group: autoscaling,         kind: HorizontalPodAutoscaler }
+    - { group: batch,               kind: Job }
+    - { group: batch,               kind: CronJob }
     - { group: bitnami.com,         kind: SealedSecret }
+    # Display only (the ClusterRole's read-only rule). ArgoCD leaves out of a
+    # project's resource tree every kind that is not listed here, including
+    # the Pods and ReplicaSets its workloads own. The controller may not write
+    # these kinds, so a repository that declares one fails to sync.
+    - { group: '',                  kind: Pod }
+    - { group: apps,                kind: ReplicaSet }
+    - { group: apps,                kind: ControllerRevision }
 ---
 # Cluster access for the projects ArgoCD application controller. Argo's
 # namespace-install manifest grants it nothing outside its own namespace, yet
-# it deploys every project into that project's namespace. Same kinds as the
-# AppProject's namespaceResourceWhitelist above, and nothing else; keep the two
-# lists in step. Pair with `resource.respectRBAC: normal` in that ArgoCD's
-# argocd-cm so the controller only watches what it may list.
+# it deploys every project into that project's namespace.
+#
+# Explicit resources and verbs, no wildcards, and the same kinds as the
+# AppProject's namespaceResourceWhitelist above; keep the two lists in step.
+# The "manage" rules are what a project repository may declare. The read-only
+# rule is what those workloads own, so the resource tree can show it.
+#
+# Deliberately absent: secrets (a project's secrets arrive as SealedSecrets and
+# the sealed-secrets controller writes the Secret, so ArgoCD never needs to
+# read one, in any namespace), serviceaccounts and serviceaccounts/token,
+# nodes, persistentvolumes, namespaces, resourcequotas, limitranges,
+# networkpolicies, events, and every subresource (pods/exec, pods/log,
+# nodes/proxy, */scale).
+#
+# Requires `resource.respectRBAC: normal` in that ArgoCD's argocd-cm: the
+# controller then watches only the kinds it may list, and a kind it cannot
+# list (such as the Secret a SealedSecret produces) is simply not in a
+# project's resource tree.
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata:
@@ -83,18 +116,31 @@ metadata:
   labels:
     {{- include "cv.labels" $ | nindent 4 }}
 rules:
-  - apiGroups: ["", "apps", "autoscaling", "batch"]
-    resources: ["*"]
-    verbs: ["*"]
+  # Manage: the kinds a project repository may declare.
+  - apiGroups: [""]
+    resources: ["services", "configmaps", "persistentvolumeclaims"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+  - apiGroups: ["apps"]
+    resources: ["deployments", "statefulsets"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
   - apiGroups: ["networking.k8s.io"]
     resources: ["ingresses"]
-    verbs: ["*"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+  - apiGroups: ["autoscaling"]
+    resources: ["horizontalpodautoscalers"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+  - apiGroups: ["batch"]
+    resources: ["jobs", "cronjobs"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
   - apiGroups: ["bitnami.com"]
     resources: ["sealedsecrets"]
-    verbs: ["*"]
-  # Read-only, for the resource tree and health of what a project runs.
-  - apiGroups: ["networking.k8s.io"]
-    resources: ["networkpolicies"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+  # Read-only: what those kinds own, for the resource tree.
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["apps"]
+    resources: ["replicasets", "controllerrevisions"]
     verbs: ["get", "list", "watch"]
 ---
 apiVersion: rbac.authorization.k8s.io/v1

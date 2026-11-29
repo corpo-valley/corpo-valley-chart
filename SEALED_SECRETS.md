@@ -5,9 +5,11 @@ cluster-bound: a SealedSecret is encrypted against one specific controller's
 key, so committing one to the chart would only work for one deployment.
 
 Instead, the chart's manifests reference secrets by name. You provision those
-secrets out-of-band before running `helm install` — either as plain `Secret`
-manifests (fine for testing), sealed with `kubeseal` (production), or fetched
-by an operator like External Secrets (Phase 2).
+secrets out-of-band — either as plain `Secret` manifests (fine for testing),
+sealed with `kubeseal` (production), or fetched by an operator like External
+Secrets (Phase 2). Generate them before `helm install` and apply them right
+after it: the chart creates the namespaces they live in, and its pods wait
+for them (README steps 3–5).
 
 `scripts/generate-secrets.sh` in this repo automates the whole flow: it mints
 every secret below and optionally seals each one against your cluster's
@@ -84,7 +86,9 @@ webhook secret.
 ### `gitea-admin` in `<prefix>portal`
 
 The portal uses this to provision Gitea users + repos on its tenants' behalf.
-The token is minted post-install by `scripts/post-install.sh`.
+The token does not exist until Gitea runs, so `generate-secrets.sh` writes the
+placeholder `unset-mint-post-install` and `scripts/post-install.sh` mints the
+real one (see "Secrets completed after install" below).
 
 | Key | Value |
 |---|---|
@@ -101,7 +105,8 @@ The token is minted post-install by `scripts/post-install.sh`.
 
 ### `runner-registration-token` in `<prefix>gitea-runners`
 
-Minted from Gitea (`gitea actions generate-runner-token`).
+Minted from Gitea (`gitea actions generate-runner-token`) by
+`scripts/post-install.sh`; a placeholder until then, like `gitea-admin`.
 
 | Key | Value |
 |---|---|
@@ -110,6 +115,8 @@ Minted from Gitea (`gitea actions generate-runner-token`).
 ### `cloudflare-tunnel-credentials` in `<prefix>cloudflared`
 
 The `credentials.json` cloudflared writes after `cloudflared tunnel create`.
+Not needed (and its namespace does not exist) when `cloudflare.enabled` is
+`false`.
 
 | Key | Value |
 |---|---|
@@ -143,7 +150,7 @@ This repo ships `scripts/generate-secrets.sh` which:
 1. Takes operator-supplied inputs as flags (`--smtp-uri`,
    `--cloudflare-credentials`).
 2. Generates random per-deployment values (Postgres passwords, Hydra/Kratos
-   system secrets) — written to `./out/secrets.local.env` so you can
+   system secrets) — written to `./out/secrets/secrets.local.env` so you can
    regenerate `DSN_*` etc. without losing entropy (`--restore-env`).
 3. Renders each `Secret` to `./out/secrets/plain/<name>.yaml`.
 4. With `--seal`, pipes each through `kubeseal
@@ -155,6 +162,37 @@ This repo ships `scripts/generate-secrets.sh` which:
 
 The sealed YAMLs land in the right namespace because the secrets templates
 hardcode them.
+
+Values are written as JSON strings, which are valid YAML scalars, so URLs
+(`?`, `&`), multi-line JSON and passwords with punctuation read back exactly.
+`scripts/test-generate-secrets.sh` checks that.
+
+## Secrets completed after install
+
+`gitea-admin` and `runner-registration-token` hold tokens that only Gitea can
+issue, so they start as placeholders and `scripts/post-install.sh` completes
+them. How it does that depends on how the Secret was provisioned:
+
+- **Sealed** (the Secret is owned by a SealedSecret): the script seals the
+  real token with `kubeseal` and applies the new SealedSecret; the controller
+  then updates the Secret. It does **not** patch the Secret. A patched Secret
+  looks fine until the sealed-secrets controller next restarts or re-syncs:
+  it then writes its sealed copy back, the placeholder returns, and the portal
+  gets 401 from Gitea. For the same reason, never `kubectl patch` or
+  `kubectl edit` any Secret that a SealedSecret owns; change the SealedSecret.
+- **Plain** (no SealedSecret owns it): the script patches the Secret.
+
+In both cases it brings the `generate-secrets.sh` output directory up to date
+(`--secrets-dir`, default `./out/secrets`): `sealed/<name>.sealed.yaml`,
+`plain/<name>.yaml` and the two token lines in `secrets.local.env`, so a later
+`generate-secrets.sh --restore-env` run keeps the real tokens. If you commit
+sealed secrets to a deployment repo, commit these two files **after**
+`post-install.sh` has run; the copies from before it carry the placeholder and
+would undo the tokens the next time they are applied.
+
+Re-running `post-install.sh` is safe. It tests the stored admin token against
+Gitea and mints a new one only if the token is the placeholder or Gitea
+rejects it, revoking the old token of the same name first.
 
 ## Master-key backup
 

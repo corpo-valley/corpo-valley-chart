@@ -62,8 +62,9 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "enabled":    { "type": "boolean", "description": "Run the Cloudflare tunnel in this cluster. false renders no cloudflared namespace, ConfigMap or Deployment and makes tunnelId unnecessary; scale.cloudflared and resources.cloudflared are then unused." },
         "tunnelName": { "type": "string" },
-        "tunnelId":   { "type": "string", "description": "UUID from `cloudflared tunnel create`. Required at install time." }
+        "tunnelId":   { "type": "string", "description": "UUID from `cloudflared tunnel create`. Required at install time unless cloudflare.enabled is false." }
       }
     },
     "email": {

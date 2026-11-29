@@ -10,8 +10,13 @@
     4. cloudflared tunnel route dns <UUID> '*.{{ .Values.domain }}'
        cloudflared tunnel route dns <UUID> '{{ include "cv.projectsWildcard" . }}'
     5. set cloudflare.tunnelId in values.yaml to <UUID>
+
+  cloudflare.enabled=false renders none of this (and not the namespace): for
+  installs that get their traffic from an edge outside this chart, such as a
+  tunnel or load balancer another team runs. Point that edge at the ingress
+  controller Service for `*.<domain>` and the projects wildcard.
 */}}
-{{- if include "cv.role.platform" . }}
+{{- if include "cv.cloudflare.enabled" . }}
 {{- $ns := include "cv.ns" (list $ "cloudflared") }}
 ---
 apiVersion: v1
@@ -23,7 +28,7 @@ metadata:
     {{- include "cv.labels" $ | nindent 4 }}
 data:
   config.yaml: |
-    tunnel: {{ required "cloudflare.tunnelId is required (the UUID from `cloudflared tunnel create`)." (index .Values "cloudflare" "tunnelId" | default "") }}
+    tunnel: {{ required "cloudflare.tunnelId is required (the UUID from `cloudflared tunnel create`). Set cloudflare.enabled=false if this cluster does not run its own tunnel." (index .Values "cloudflare" "tunnelId" | default "") }}
     credentials-file: /etc/cloudflared/credentials.json
 
     ingress:
