@@ -3,7 +3,11 @@
   Each gets PSA labels matching the live deploy.
 */}}
 {{- if include "cv.role.platform" . }}
-{{- range $name := list "ory" "portal" "gitea" "gitea-runners" "registry" "cloudflared" "platform" }}
+{{- $names := list "ory" "portal" "gitea" "gitea-runners" "registry" "cloudflared" "platform" }}
+{{- if not (include "cv.cloudflare.enabled" .) }}
+{{- $names = without $names "cloudflared" }}
+{{- end }}
+{{- range $name := $names }}
 ---
 apiVersion: v1
 kind: Namespace
@@ -16,10 +20,18 @@ metadata:
 {{- end }}
 {{- if .Values.argocd.projectsArgocd.enabled }}
 ---
+# The chart creates this namespace, and the projects ArgoCD is then installed
+# into it by hand (README step 5). Do not create it yourself first: Helm
+# refuses to install over a namespace it does not own. Because it holds an
+# ArgoCD this chart did not install, plus every project Application, neither
+# `helm uninstall` nor a GitOps prune may delete it.
 apiVersion: v1
 kind: Namespace
 metadata:
   name: {{ include "cv.ns" (list . .Values.argocd.projectsArgocd.nsLogical) }}
+  annotations:
+    helm.sh/resource-policy: keep
+    argocd.argoproj.io/sync-options: Prune=false
   labels:
     {{- include "cv.labels" . | nindent 4 }}
     corpo-valley.com/tier: platform

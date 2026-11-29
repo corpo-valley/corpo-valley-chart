@@ -27,9 +27,13 @@ workstation: `kubectl`, `helm`, `kubeseal`, `cloudflared`, `jq`, `openssl`.
 You also need a domain on Cloudflare (traffic ingresses via a Cloudflare
 tunnel) and SMTP credentials for account-recovery email.
 
+The order of the steps matters: the chart creates every namespace it uses,
+so anything that lives in one of those namespaces (the secrets, the projects
+ArgoCD) is applied after `helm install`, not before.
+
 ### 1. Cluster prereqs (one-time)
 
-The chart deploys only Corpo Valley itself; these four things must exist
+The chart deploys only Corpo Valley itself; these three things must exist
 first:
 
 ```bash
@@ -50,21 +54,20 @@ helm upgrade --install ingress-nginx ingress-nginx/ingress-nginx \
   -n ingress --create-namespace --set fullnameOverride=ingress \
   --set controller.kind=Deployment --set controller.replicaCount=2
 
-# projects ArgoCD — a dedicated, namespace-scoped ArgoCD that deploys tenant
-# projects. The chart's VAPs fence in what it may do.
-kubectl create namespace cv-projects-argocd
-kubectl apply -n cv-projects-argocd \
-  -f https://raw.githubusercontent.com/argoproj/argo-cd/v3.2.3/manifests/namespace-install.yaml
-# namespace-install grants the controller nothing outside its own namespace.
-# The chart adds a ClusterRole for the kinds a project may use; this setting
-# makes the controller watch only those (needed when the cluster enforces RBAC).
-kubectl -n cv-projects-argocd patch configmap argocd-cm --type merge \
-  -p '{"data":{"resource.respectRBAC":"normal"}}'
-
-# (optional) platform ArgoCD in `argocd` — only if you want the platform
-# itself GitOps-reconciled. A plain `helm install` works without it; if you
-# add it, set git.platformRepoUrl in your values to your deployment repo.
+# ArgoCD CRDs. The chart creates an AppProject, so the CRDs must exist before
+# `helm install`. Only the CRDs here: ArgoCD itself goes into a namespace the
+# chart creates (step 5). Server-side apply, because the ApplicationSet CRD is
+# too large for a client-side apply. Skip this if the cluster already runs an
+# ArgoCD (the CRDs are cluster-wide and shared).
+for crd in application appproject applicationset; do
+  kubectl apply --server-side \
+    -f https://raw.githubusercontent.com/argoproj/argo-cd/v3.6.3/manifests/crds/${crd}-crd.yaml
+done
 ```
+
+Do **not** create the `cv-*` namespaces yourself, `cv-projects-argocd`
+included: the chart declares them, and Helm refuses to install over a
+namespace it does not own.
 
 ### 2. Cloudflare tunnel + DNS
 
@@ -80,7 +83,15 @@ Those two wildcards cover everything the platform serves: `portal.`, `auth.`,
 chart runs cloudflared in-cluster; you only supply the tunnel UUID (values)
 and `credentials.json` (secret, next step).
 
-### 3. Generate + apply secrets
+**No tunnel in this cluster?** If traffic reaches the cluster through an edge
+you run elsewhere (a shared tunnel, a load balancer), skip this step, set
+`cloudflare.enabled: false` in your values, and leave `--cloudflare-credentials`
+and `cloudflare.tunnelId` out of the next two steps. The chart then renders no
+cloudflared namespace or Deployment. Your edge must send `*.example.com` and
+`*.projects.example.com` to the ingress controller Service
+(`ingress-controller.ingress.svc.cluster.local:80`).
+
+### 3. Generate secrets
 
 ```bash
 ./scripts/generate-secrets.sh \
@@ -88,12 +99,13 @@ and `credentials.json` (secret, next step).
   --smtp-uri 'smtps://USER:PASS@smtp.example.com:465/' \
   --cloudflare-credentials ~/.cloudflared/<TUNNEL_UUID>.json \
   --seal --output ./out/secrets
-
-kubectl apply -f ./out/secrets/sealed/
 ```
 
-`SEALED_SECRETS.md` documents every secret if you'd rather provision them
-another way. Keep `out/secrets/secrets.local.env` somewhere safe.
+This only writes files (sealing needs the controller from step 1, nothing
+else). They are applied in step 5, once the chart has created their
+namespaces. `SEALED_SECRETS.md` documents every secret if you'd rather
+provision them another way. Keep `out/secrets/secrets.local.env` somewhere
+safe.
 
 ### 4. Write your values + install
 
@@ -108,13 +120,43 @@ helm install corpo-valley charts/corpo-valley \
   -f my-values.yaml
 ```
 
+`helm install` returns as soon as the objects exist. The pods cannot start
+yet: they wait for the secrets, which come next.
+
 > Prefer the published chart? Once a release is out you can skip the checkout
 > for the install step itself:
 > `helm repo add corpo-valley https://corpo-valley.github.io/corpo-valley-chart`
 > then `helm install corpo-valley corpo-valley/corpo-valley -f my-values.yaml`.
 > You still need this repo checked out for `scripts/` and the example values.
 
-### 5. Post-install bootstrap
+### 5. Apply the secrets + install the projects ArgoCD
+
+```bash
+kubectl apply -f ./out/secrets/sealed/
+
+# projects ArgoCD — a dedicated, namespace-scoped ArgoCD that deploys tenant
+# projects, installed into the namespace the chart created. The chart's
+# AppProject, ClusterRole and VAPs fence in what it may do.
+kubectl apply -n cv-projects-argocd \
+  -f https://raw.githubusercontent.com/argoproj/argo-cd/v3.6.3/manifests/namespace-install.yaml
+# namespace-install grants the controller nothing outside its own namespace.
+# The chart adds a ClusterRole for the kinds a project may use (and nothing
+# else: no Secrets); this setting makes the controller watch only those kinds.
+# Required: without it the controller fails on every kind it may not list.
+kubectl -n cv-projects-argocd patch configmap argocd-cm --type merge \
+  -p '{"data":{"resource.respectRBAC":"normal"}}'
+kubectl -n cv-projects-argocd rollout restart statefulset/argocd-application-controller
+
+# Wait for the platform to come up on its new secrets.
+kubectl -n cv-gitea  rollout status deploy/gitea  --timeout=10m
+kubectl -n cv-portal rollout status deploy/portal --timeout=10m
+
+# (optional) platform ArgoCD in `argocd` — only if you want the platform
+# itself GitOps-reconciled. A plain `helm install` works without it; if you
+# add it, set git.platformRepoUrl in your values to your deployment repo.
+```
+
+### 6. Post-install bootstrap
 
 ```bash
 # Creates the cvportal Gitea site-admin + token, registers the CorpoValley
@@ -122,15 +164,28 @@ helm install corpo-valley charts/corpo-valley \
 # projects ArgoCD a Gitea repo credential (so it can clone the always-private
 # project repos — without it every project Application fails to sync), and
 # patches the platform ArgoCD (if present). Idempotent — re-run freely.
-# Run AFTER the projects ArgoCD (step 3) is installed.
-./scripts/post-install.sh --domain example.com
+# Run AFTER the projects ArgoCD (step 5) is installed.
+./scripts/post-install.sh --domain example.com --secrets-dir ./out/secrets
 
 # On EVERY node: lets kubelet pull project images from the in-cluster
 # registry (plain-HTTP, ClusterIP-only). Detects microk8s/k3s.
 sudo ./scripts/setup-node-registry.sh
 ```
 
-### 6. First admin + verify
+The two tokens the script mints (Gitea admin, runner registration) replace
+placeholders in the `gitea-admin` and `runner-registration-token` secrets. It
+re-seals both and rewrites their files under `./out/secrets/`: if you keep
+your sealed secrets in git, commit the new
+`sealed/gitea-admin.sealed.yaml` and
+`sealed/runner-registration-token.sealed.yaml`, not the ones from step 3.
+
+Registering the OIDC auth source makes Gitea fetch
+`https://oauth.example.com/.well-known/openid-configuration`, so that host
+must already resolve from inside the cluster with a certificate Gitea trusts.
+If your DNS or edge is not live yet, pass `--skip-oidc` to do everything
+else, and re-run without it later.
+
+### 7. First admin + verify
 
 ```bash
 # Self-service registration is disabled by design — the first account is
@@ -180,7 +235,8 @@ current `corpo-valley.com` deployment.
 | `image.tags.<component>` | `v0.1.0` | Per-component tag override; defaults track the latest corpo-valley-main release. Use `latest` only to deliberately ride main. |
 | `image.pullSecret` | `ghcr-pull-secret` | imagePullSecret name; the chart does not create it. Only needed if your registry is private. |
 | `git.platformRepoUrl` | `""` | Optional. Your deployment repo, if you GitOps the platform — the `corpo-valley` AppProject scopes child Applications to it. Empty skips the AppProject. |
-| `cloudflare.tunnelId` | *(required)* | UUID from `cloudflared tunnel create`. |
+| `cloudflare.enabled` | `true` | Run the Cloudflare tunnel in this cluster. `false` renders no cloudflared namespace, ConfigMap or Deployment, for installs whose traffic arrives through an edge run elsewhere; that edge must send `*.<domain>` and the projects wildcard to the ingress controller. |
+| `cloudflare.tunnelId` | *(required while `cloudflare.enabled`)* | UUID from `cloudflared tunnel create`. |
 | `cloudflare.tunnelName` | `corpo-valley-cluster` | Cosmetic. |
 | `email.fromAddress` | `noreply@dev.cobl.io` | Kratos courier visible "from" address. |
 | `storage.className` | `""` (cluster default) | Set to `hcloud-volumes` on Hetzner, `microk8s-hostpath` for microk8s. |
@@ -189,6 +245,7 @@ current `corpo-valley.com` deployment.
 | `cluster.sealedSecretsControllerUrl` | in-cluster default | Controller Service the portal fetches the public cert from (through the authenticated API-server service-proxy) to seal project secrets. No SPKI pin required. |
 | `resources.<component>.requests` / `limits` | matches the live deploy | Per-component resources. |
 | `scale.giteaRunner` | `1` | Bump for build concurrency. |
+| `scale.cloudflared` | `1` | Tunnel connector replicas (minimum 1). Unused when `cloudflare.enabled` is `false`. |
 | `argocd.projectsArgocd.enabled` / `nsLogical` / `appProject` | `true` / `projects-argocd` / `projects` | The projects-ArgoCD wiring the chart expects. |
 | `argocd.trustedClientIds` | `argocd,gitea,claude-code-mcp` | Hydra clients that bypass the consent screen. |
 | `mcp.publicUrl` | `https://<hosts.mcp>` | What RFC 9728 protected-resource metadata announces. |
@@ -236,11 +293,17 @@ The chart renders only Corpo Valley itself. Everything around it is covered
 by the install steps above:
 
 - **Before `helm install`** (step 1): sealed-secrets controller, nginx
-  ingress controller, projects ArgoCD, optional platform ArgoCD.
-- **After `helm install`** (steps 5–6): `scripts/post-install.sh` (Gitea
-  admin + token, OIDC auth source, runner token, ArgoCD submodule patch),
+  ingress controller, the ArgoCD CRDs.
+- **After `helm install`** (steps 5–7): the secrets, the projects ArgoCD
+  (into the `cv-projects-argocd` namespace the chart creates), the optional
+  platform ArgoCD, `scripts/post-install.sh` (Gitea admin + token, OIDC auth
+  source, runner token, ArgoCD repo credential and submodule patch),
   `scripts/setup-node-registry.sh` on each node, and
   `scripts/bootstrap-admin.sh` for the first account.
+
+`helm uninstall` leaves the `cv-projects-argocd` namespace in place
+(`helm.sh/resource-policy: keep`): it holds an ArgoCD the chart did not
+install and every project Application. Delete it yourself if you mean to.
 
 ## Adopting an existing (pre-chart) deployment
 
@@ -303,6 +366,10 @@ fields the same way.
 # Schema + template:
 helm lint charts/corpo-valley
 helm template test charts/corpo-valley --set cloudflare.tunnelId=test-uuid >/tmp/cv.yaml
+helm template test charts/corpo-valley --set cloudflare.enabled=false >/dev/null   # no tunnel
+
+# The secret generator writes every value so that it reads back unchanged:
+./scripts/test-generate-secrets.sh
 
 # Validate as YAML / k8s schema (requires kubeconform):
 kubeconform -strict -summary -ignore-missing-schemas /tmp/cv.yaml
@@ -311,7 +378,8 @@ kubeconform -strict -summary -ignore-missing-schemas /tmp/cv.yaml
 helm diff upgrade corpo-valley charts/corpo-valley -f your-values.yaml
 ```
 
-CI runs `helm lint` + render on every PR that touches `charts/**`
+CI runs `helm lint` + both renders on every PR that touches `charts/**`, and
+the secret-generator test on every PR that touches `scripts/**`
 (`.github/workflows/lint-chart.yaml`).
 
 ## Layout
@@ -336,9 +404,10 @@ charts/corpo-valley/      # THE CHART (packaged + published to the gh-pages repo
     61..65-cv-*.yaml                      # VAPs + platform NetworkPolicies that fence projects
 .github/workflows/
   publish-chart.yaml      # packages + publishes the chart to the gh-pages Helm repo
-  lint-chart.yaml         # helm lint + render on PRs touching charts/**
+  lint-chart.yaml         # helm lint + render on PRs touching charts/**; script test on scripts/**
 scripts/                  # operational tooling (run from the repo, not in the chart package)
   generate-secrets.sh     # mints + optionally seals every Secret the chart needs
+  test-generate-secrets.sh  # checks every generated value reads back unchanged
   post-install.sh         # Gitea admin/token, OIDC source, runner token, ArgoCD repo cred
   setup-node-registry.sh  # per-node kubelet -> cv-registry pull routing
   bootstrap-admin.sh      # creates the first platform admin (registration is disabled)

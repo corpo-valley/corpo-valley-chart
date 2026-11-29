@@ -37,7 +37,10 @@ git:
   platformRepoBranch: main
 
 cloudflare:
-  # Required. Get this from `cloudflared tunnel create <name>`.
+  # Set to false if traffic reaches the cluster through an edge you run
+  # elsewhere (no in-cluster tunnel; tunnelId is then not needed).
+  enabled: true
+  # Required while enabled. Get this from `cloudflared tunnel create <name>`.
   tunnelId: ""
   tunnelName: corpo-valley-cluster
 

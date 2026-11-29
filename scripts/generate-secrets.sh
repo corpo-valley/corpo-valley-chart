@@ -25,10 +25,20 @@
 #                          in argv (visible in `ps`/shell history).
 #   --google-client-secret SECRET   (discouraged — see above)
 #
+# Requires: jq, openssl (and kubeseal with --seal).
+#
 # Writes:
 #   ./out/secrets/plain/<name>.yaml      (every Secret, before sealing)
 #   ./out/secrets/sealed/<name>.sealed.yaml (only when --seal is passed)
 #   ./out/secrets/secrets.local.env      passwords (for --restore-env reuse)
+#
+# The Gitea admin token and the runner registration token do not exist until
+# Gitea runs, so their two Secrets are first written with a placeholder.
+# scripts/post-install.sh mints both, re-seals the two Secrets and records the
+# tokens in secrets.local.env, so a later --restore-env run keeps them.
+#
+# scripts/test-generate-secrets.sh checks that every value this script writes
+# reads back unchanged.
 
 set -euo pipefail
 
@@ -63,10 +73,25 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
+command -v jq >/dev/null || { echo "ERROR: jq is required" >&2; exit 1; }
+command -v openssl >/dev/null || { echo "ERROR: openssl is required" >&2; exit 1; }
+if $SEAL; then
+  command -v kubeseal >/dev/null || { echo "ERROR: --seal needs kubeseal" >&2; exit 1; }
+fi
+
 mkdir -p "$OUT/plain"
 $SEAL && mkdir -p "$OUT/sealed"
 
-rand() { LC_ALL=C tr -dc 'A-Za-z0-9' </dev/urandom | head -c "${1:-32}"; }
+# N random characters from [A-Za-z0-9]. Reads a fixed amount of randomness to
+# its end instead of cutting an endless stream with `head`: that kills the
+# writer with SIGPIPE, which `set -o pipefail` turns into a failed command.
+rand() {
+  local n="${1:-32}" s=""
+  while (( ${#s} < n )); do
+    s+=$(openssl rand -base64 $(( n + 32 )) | LC_ALL=C tr -dc 'A-Za-z0-9')
+  done
+  printf '%s' "${s:0:n}"
+}
 randb64() { openssl rand -base64 32 | tr -d '\n'; }  # exactly 32 bytes, base64 — AES-256 keys
 
 if [[ -n "$RESTORE_ENV" ]]; then
@@ -86,7 +111,8 @@ fi
 : "${GITEA_CLIENT_SECRET:=$(rand 32)}"
 : "${GITEA_SECRET_KEY:=$(rand 64)}"
 : "${GITEA_INTERNAL_TOKEN:=$(rand 105)}"
-: "${GITEA_ADMIN_TOKEN:=unset-mint-post-install}"
+: "${GITEA_ADMIN_TOKEN:=unset-mint-post-install}"    # minted by post-install.sh
+: "${GITEA_RUNNER_TOKEN:=unset-mint-post-install}"   # minted by post-install.sh
 : "${PORTAL_SECRET_KEY:=$(randb64)}"        # base64 32 bytes — AES-256, portal refuses to boot otherwise
 : "${INTERNAL_WEBHOOK_SECRET:=$(rand 48)}"
 
@@ -104,9 +130,17 @@ GITEA_CLIENT_SECRET=$GITEA_CLIENT_SECRET
 GITEA_SECRET_KEY=$GITEA_SECRET_KEY
 GITEA_INTERNAL_TOKEN=$GITEA_INTERNAL_TOKEN
 GITEA_ADMIN_TOKEN=$GITEA_ADMIN_TOKEN
+GITEA_RUNNER_TOKEN=$GITEA_RUNNER_TOKEN
 PORTAL_SECRET_KEY=$PORTAL_SECRET_KEY
 INTERNAL_WEBHOOK_SECRET=$INTERNAL_WEBHOOK_SECRET
 EOF
+
+# One value as a YAML scalar. A JSON string is a valid YAML double-quoted
+# scalar, and jq escapes everything that needs it (quotes, backslashes,
+# newlines, control characters), so every value reads back exactly as given.
+# Shell quoting (printf %q) is not YAML: it wrote `kratos\?sslmode=disable`
+# into every database URL.
+yaml_scalar() { jq -n --arg v "$1" '$v'; }
 
 emit_secret() {
   local name="$1" ns="$2"; shift 2
@@ -121,7 +155,7 @@ emit_secret() {
     echo "stringData:"
     while [[ $# -gt 0 ]]; do
       local key="$1" val="$2"; shift 2
-      printf '  %s: %q\n' "$key" "$val"
+      printf '  %s: %s\n' "$(yaml_scalar "$key")" "$(yaml_scalar "$val")"
     done
   } >"$file"
 
@@ -187,9 +221,10 @@ emit_secret gitea-secrets "$NS_GITEA" \
   INTERNAL_TOKEN "$GITEA_INTERNAL_TOKEN"
 
 emit_secret runner-registration-token "$NS_GITEA_RUNNERS" \
-  GITEA_RUNNER_REGISTRATION_TOKEN "${GITEA_RUNNER_TOKEN:-unset-mint-post-install}"
+  GITEA_RUNNER_REGISTRATION_TOKEN "$GITEA_RUNNER_TOKEN"
 
 if [[ -n "$CFD_CREDS" ]]; then
+  # The file as it is, minus trailing newlines (dropped by the $(...)).
   CFD_JSON=$(cat "$CFD_CREDS")
   emit_secret cloudflare-tunnel-credentials "$NS_CLOUDFLARED" \
     credentials.json "$CFD_JSON"
@@ -205,24 +240,17 @@ if [[ -n "${GOOGLE_CLIENT_ID:-}" || -n "${GOOGLE_CLIENT_SECRET:-}" ]]; then
     echo "--google-client-id and --google-client-secret must be passed together" >&2
     exit 1
   fi
-  # Multiline value → hand-rolled literal block scalar (emit_secret's %q
-  # quoting is single-line only). This fragment also carries the oidc
+  # The value is itself a YAML document (a Kratos config fragment). It is
+  # built here and written through emit_secret like every other value; the
+  # three secret or operator-supplied strings inside it go through yaml_scalar
+  # too, so a client secret containing `#` or `: ` cannot break the fragment.
+  # This fragment also carries the oidc
   # after-registration hooks: the provisioning web_hook sends an X-Internal-Secret
   # header so the portal authenticates it (finding F3) — keeping that secret out
   # of the Kratos ConfigMap is why the hook lives here, not in 11-ory-kratos.yaml.
   PORTAL_REG_HOOK_URL="http://portal.${NS_PORTAL}.svc.cluster.local/internal/hooks/registration"
   REG_HOOK_BODY_B64=$(printf '%s' 'function(ctx) { identity_id: ctx.identity.id }' | base64 | tr -d '\n')
-  file="$OUT/plain/kratos-google-oidc.yaml"
-  {
-    echo "apiVersion: v1"
-    echo "kind: Secret"
-    echo "metadata:"
-    echo "  name: kratos-google-oidc"
-    echo "  namespace: $NS_ORY"
-    echo "type: Opaque"
-    echo "stringData:"
-    echo "  google-oidc.yaml: |"
-    cat <<EOF | sed 's/^/    /'
+  GOOGLE_OIDC_FRAGMENT=$(cat <<EOF
 selfservice:
   methods:
     oidc:
@@ -230,8 +258,8 @@ selfservice:
         providers:
           - id: google
             provider: google
-            client_id: ${GOOGLE_CLIENT_ID}
-            client_secret: ${GOOGLE_CLIENT_SECRET}
+            client_id: $(yaml_scalar "$GOOGLE_CLIENT_ID")
+            client_secret: $(yaml_scalar "$GOOGLE_CLIENT_SECRET")
             mapper_url: file:///etc/kratos/config/oidc.google.data-mapper.jsonnet
             scope:
               - email
@@ -251,24 +279,20 @@ selfservice:
                   type: api_key
                   config:
                     name: X-Internal-Secret
-                    value: ${INTERNAL_WEBHOOK_SECRET}
+                    value: $(yaml_scalar "$INTERNAL_WEBHOOK_SECRET")
                     in: header
                 response:
                   ignore: true
 EOF
-  } >"$file"
-  if $SEAL; then
-    kubeseal \
-      --controller-name=sealed-secrets-controller \
-      --controller-namespace=kube-system \
-      --format=yaml \
-      <"$file" >"$OUT/sealed/kratos-google-oidc.sealed.yaml"
-    echo "sealed -> $OUT/sealed/kratos-google-oidc.sealed.yaml"
-  else
-    echo "wrote  -> $file"
-  fi
+)
+  emit_secret kratos-google-oidc "$NS_ORY" \
+    google-oidc.yaml "$GOOGLE_OIDC_FRAGMENT"
 fi
 
 echo
 echo "Done. Outputs in $OUT/. Passwords saved to $OUT/secrets.local.env — keep it safe."
-$SEAL && echo "Sealed manifests in $OUT/sealed/ are safe to commit to git."
+# (An `if`, not `$SEAL && echo`: as the last command that made the script exit 1
+# whenever --seal was not passed.)
+if $SEAL; then
+  echo "Sealed manifests in $OUT/sealed/ are safe to commit to git."
+fi

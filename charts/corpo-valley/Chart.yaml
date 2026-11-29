@@ -16,7 +16,7 @@ description: |
   platform/tenants cluster split but are not yet rendered by this version.
 
 type: application
-version: 0.17.5
+version: 0.17.6
 appVersion: "v0.17.2"
 
 home: https://github.com/corpo-valley/corpo-valley-main
@@ -39,6 +39,20 @@ keywords:
 
 annotations:
   artifacthub.io/changes: |
+    - kind: security
+      description: "The projects Argo CD application controller can no longer read Secrets. ClusterRole cv-projects-argocd-application-controller granted every verb on every resource in the core, apps, autoscaling and batch groups, cluster-wide: that included Secrets in every namespace (kube-system too), service account tokens, pods/exec, nodes, persistent volumes and namespaces. It now lists resources and verbs explicitly. Manage (get, list, watch, create, update, patch, delete): services, configmaps, persistentvolumeclaims, deployments, statefulsets, ingresses, horizontalpodautoscalers, jobs, cronjobs, sealedsecrets. Read only, for the resource tree: pods, replicasets, controllerrevisions. Nothing else, and no subresources. The projects AppProject namespaceResourceWhitelist lists the same kinds instead of wildcards. A project's secrets still arrive as SealedSecrets; the Secret the sealed-secrets controller creates no longer shows in the project's Argo CD resource tree. Requires resource.respectRBAC: normal in the projects Argo CD argocd-cm (README step 5). BREAKING for a project repository that declares a kind outside the list (a plain Secret, ServiceAccount, DaemonSet, bare Pod, ReplicaSet, ResourceQuota, LimitRange, Endpoints, ...): its Application stops syncing until the manifest is removed. The portal generates only Deployment, StatefulSet, Service, Ingress and SealedSecret."
+    - kind: added
+      description: "cloudflare.enabled (default true). Set it to false for an install whose traffic arrives through an edge outside the chart: no cloudflared namespace, ConfigMap or Deployment is rendered and cloudflare.tunnelId is no longer required. The default render is unchanged."
+    - kind: changed
+      description: "The projects Argo CD namespace now carries helm.sh/resource-policy: keep and argocd.argoproj.io/sync-options: Prune=false. It holds an Argo CD the chart does not install and every project Application, so helm uninstall and a GitOps prune leave it in place."
+    - kind: fixed
+      description: "scripts/generate-secrets.sh wrote values shell-quoted (printf %q) instead of as YAML, so every database URL in the generated Secrets was corrupt (kratos\\?sslmode=disable) and Kratos, Hydra and Keto never started; multi-line Cloudflare credentials and SMTP URIs with punctuation were corrupted the same way. Values are now JSON strings (valid YAML scalars), including the strings inside the Google OIDC fragment. The script no longer exits 1 when run without --seal. New scripts/test-generate-secrets.sh checks every value reads back unchanged; CI runs it."
+    - kind: fixed
+      description: "scripts/post-install.sh works with the rootless Gitea image (no su), no longer dies of SIGPIPE while generating the cvportal password, and no longer patches Secrets owned by a SealedSecret: the sealed-secrets controller reverted gitea-admin and runner-registration-token to their placeholder whenever it restarted, after which the portal got 401 from Gitea. The script now re-seals the minted tokens with kubeseal, applies the SealedSecrets and rewrites the files under --secrets-dir (commit those copies). Re-running is safe: the stored admin token is tested against Gitea and re-minted only if it is the placeholder or rejected, and an existing token of the same name is revoked first. New --skip-oidc for installs whose oauth host is not reachable yet."
+    - kind: fixed
+      description: "scripts/bootstrap-admin.sh waits (bounded) until its helper pod can connect before sending each request. On clusters whose NetworkPolicy controller admits new pods late (k3s) the first call was refused. The request itself is still sent exactly once."
+    - kind: fixed
+      description: "README install steps now work in order: the Argo CD CRDs are installed before helm install (the chart creates an AppProject), the chart creates the cv-projects-argocd namespace instead of the operator (helm install failed with an ownership error), and the sealed secrets and the projects Argo CD are applied after helm install, into the namespaces it creates. The documented Argo CD version is v3.6.3."
     - kind: fixed
       description: "The portal service account can now do what its Admin > Resources and storage-resize code already does: read and patch the cv-tenant-quota ResourceQuota and cv-tenant-limits LimitRange, patch the data-postgres-0 and data-garage-0 volumes, patch the postgres and garage StatefulSets, delete data-garage-0, and read StorageClasses (new ClusterRole cv-projects-tenant-reconciler, every rule pinned to those object names). These rights were missing; on a cluster that enforces RBAC those features answered 403. Clusters whose API server does not enforce RBAC never showed the gap."
     - kind: added

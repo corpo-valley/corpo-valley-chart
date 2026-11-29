@@ -107,6 +107,16 @@ nginx.ingress.kubernetes.io/configuration-snippet: |
 {{- if or (eq $r "all-in-one") (eq $r "platform") -}}true{{- end -}}
 {{- end -}}
 
+{{/*
+  Whether the chart runs the in-cluster Cloudflare tunnel: platform tier and
+  cloudflare.enabled not false. An absent key counts as enabled, so
+  `helm upgrade --reuse-values` from a release older than the switch keeps
+  its tunnel.
+*/}}
+{{- define "cv.cloudflare.enabled" -}}
+{{- if and (include "cv.role.platform" .) (ne (toString .Values.cloudflare.enabled) "false") -}}true{{- end -}}
+{{- end -}}
+
 {{/* Whether the current role renders the tenants tier (per-project VAPs etc.) */}}
 {{- define "cv.role.tenants" -}}
 {{- $r := .Values.role -}}

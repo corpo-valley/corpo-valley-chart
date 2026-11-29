@@ -1,11 +1,14 @@
 # Pre-merge guard for chart changes: lint + render so a broken chart can't reach
-# main (where the release workflow would then fail to package it).
+# main (where the release workflow would then fail to package it), and the
+# secret-generator test for changes to the install scripts.
 name: Lint Chart
 
 on:
   pull_request:
     paths:
       - 'charts/**'
+      - 'scripts/**'
+      - '.github/workflows/lint-chart.yaml'
 
 permissions:
   contents: read
@@ -22,3 +25,18 @@ jobs:
           # cloudflare.tunnelId is required; render to catch template errors.
           helm template ci charts/corpo-valley \
             --set cloudflare.tunnelId=00000000-0000-0000-0000-000000000000 >/dev/null
+          # The same without the in-cluster tunnel (no tunnelId needed).
+          helm template ci charts/corpo-valley \
+            --set cloudflare.enabled=false >/dev/null
+
+  scripts:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+      - name: shell syntax
+        run: |
+          for f in scripts/*.sh; do bash -n "$f"; done
+      - name: generate-secrets.sh writes values that read back unchanged
+        run: |
+          python3 -c 'import yaml' 2>/dev/null || pip install --user pyyaml
+          ./scripts/test-generate-secrets.sh

@@ -80,6 +80,13 @@ git:
 # secret named "cloudflare-tunnel-credentials" — the chart only renders the
 # Deployment that mounts it.
 cloudflare:
+  # false = do not run a tunnel in this cluster: no cloudflared namespace,
+  # ConfigMap or Deployment, and tunnelId is not needed. For installs whose
+  # traffic arrives through an edge outside this chart (a tunnel or load
+  # balancer run elsewhere). That edge must send `*.<domain>` and the projects
+  # wildcard to the ingress controller Service.
+  enabled: true
+  # tunnelId: ""   # required while enabled: the UUID from `cloudflared tunnel create`
   tunnelName: corpo-valley-cluster
 
 # Email / SMTP.
