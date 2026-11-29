@@ -305,6 +305,19 @@ by the install steps above:
 (`helm.sh/resource-policy: keep`): it holds an ArgoCD the chart did not
 install and every project Application. Delete it yourself if you mean to.
 
+## Upgrading to 0.17.6 or later from 0.17.5
+
+0.17.6 narrows the projects ArgoCD application controller's ClusterRole (no
+Secrets, no wildcards). A controller that is already running does not notice
+on its own: it keeps what it had cached and retries the lists it lost about
+once a second each, and the API server refuses every one (visible in the audit
+log, not in the controller's log). Projects stay Synced and Healthy, but
+restart the controller once after the upgrade so it starts from the new role:
+
+```bash
+kubectl -n cv-projects-argocd rollout restart statefulset/argocd-application-controller
+```
+
 ## Adopting an existing (pre-chart) deployment
 
 If you're moving a deployment that was originally created from raw manifests
