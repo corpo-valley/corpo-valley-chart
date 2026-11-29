@@ -326,7 +326,7 @@ code asks for:
   - anything namespaced needs the label on its namespace.
 
   Outside project namespaces the portal may only write: Applications in
-  `cv-projects-argocd`; the `cooldeps-config` ConfigMap and the `cooldeps`
+  `cv-projects-argocd` (in the `projects` AppProject only); the `cooldeps-config` ConfigMap and the `cooldeps`
   Deployment in `cv-cooldeps` (update only, with `cooldeps.enabled`); and
   reach the sealed-secrets controller's certificate through the API server's
   service proxy in `kube-system`.

@@ -30,18 +30,29 @@
     Platform writes allowed outside project namespaces, each mirroring a Role
     this chart grants the portal:
       - Applications in the projects Argo CD namespace (project create, sync,
-        repo repoint, delete).
+        repo repoint, delete). A created or changed Application must be in the
+        projects AppProject, so cv-projects-app-bounds (61) always applies to
+        it: destination namespace == its name, never a platform namespace.
       - UPDATE of the cooldeps-config ConfigMap and the cooldeps Deployment in
         the cooldeps namespace (Admin > cooldeps), when cooldeps is enabled.
       - CONNECT to the sealed-secrets controller's services/proxy in
         kube-system (the public sealing certificate; a GET through the API
-        server is admitted as CONNECT).
+        server is admitted as CONNECT). Like the Role in 20-portal.yaml this
+        assumes the stock cluster.sealedSecretsControllerUrl; change both if
+        you override that value.
     Self subject reviews (authorization.k8s.io / authentication.k8s.io) are let
     through: they change nothing, and `kubectl auth can-i --as` needs them.
 
     failurePolicy is Fail: an expression that cannot be evaluated refuses the
     write. The policy only ever matches the portal SA (matchConditions), so a
     mistake here can stop project provisioning but nothing else on the cluster.
+
+    Limits. The portal reaches other namespaces indirectly through the
+    projects Argo CD controller, which the cv-projects-* policies fence by
+    name, not by the tenant label. The portal may create a namespace under any
+    name that is not reserved. Admission policies are not evaluated for
+    admission policy objects themselves or for aggregated APIs; RBAC keeps the
+    portal away from both.
 
     Admission never sees reads. What the portal may get, list or watch (pods,
     logs, configmaps, ... in every namespace) is bounded by RBAC alone.
@@ -59,6 +70,7 @@
 {{- $platformDenylistCEL := "['default','argocd','ingress-nginx','ingress-controller']" }}
 {{- $projectsArgocdNs := include "cv.ns" (list $ $.Values.argocd.projectsArgocd.nsLogical) }}
 {{- $cooldepsNs := include "cv.ns" (list $ "cooldeps") }}
+{{- $appProject := $.Values.argocd.projectsArgocd.appProject }}
 {{- /* The ingress controller namespace: microk8s `ingress`, or whatever cluster.ingressNamespace names. */}}
 {{- $ingressDenylistCEL := printf "['%s']" (join "','" (list "ingress" ($.Values.cluster.ingressNamespace | default "ingress") | uniq)) }}
 {{- $tenantLabel := "corpo-valley.com/tenant" }}
@@ -158,7 +170,9 @@ spec:
       expression: >-
         (variables.ns == '{{ $projectsArgocdNs }}' && variables.group == 'argoproj.io' &&
          request.resource.resource == 'applications' && variables.sub == '' &&
-         request.operation in ['CREATE', 'UPDATE', 'DELETE'])
+         (request.operation == 'DELETE' ||
+          (request.operation in ['CREATE', 'UPDATE'] &&
+           has(object.spec.project) && object.spec.project == '{{ $appProject }}')))
         {{- if $.Values.cooldeps.enabled }} ||
         (variables.ns == '{{ $cooldepsNs }}' && request.operation == 'UPDATE' && variables.sub == '' &&
          ((variables.group == '' && request.resource.resource == 'configmaps' && variables.name == 'cooldeps-config') ||
@@ -168,7 +182,7 @@ spec:
          request.resource.resource == 'services' && variables.sub == 'proxy' &&
          variables.name in ['sealed-secrets-controller', 'http:sealed-secrets-controller:8080'])
     - name: selfReview
-      expression: "variables.group in ['authorization.k8s.io', 'authentication.k8s.io'] && request.operation == 'CREATE'"
+      expression: "request.operation == 'CREATE' && request.resource.resource in ['selfsubjectaccessreviews', 'selfsubjectrulesreviews', 'selfsubjectreviews']"
   validations:
     # Namespace objects: only labelled project namespaces, never a reserved name.
     - expression: >-
