@@ -112,6 +112,8 @@ spec:
         checksum/cooldeps: {{ printf "%s|%v" $cooldepsUrl $cooldepsEnabled | sha256sum }}
       {{- end }}
     spec:
+      # Nothing in this pod calls the Kubernetes API: do not mount a service account token.
+      automountServiceAccountToken: false
       imagePullSecrets:
         - name: {{ $.Values.image.pullSecret }}
       containers:
