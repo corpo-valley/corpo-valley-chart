@@ -1,16 +1,79 @@
 {{/*
-  Platform-layer admission fence on the portal SA.
+  Platform-layer admission fences on the portal ServiceAccount.
 
-  Even though the portal's RBAC technically allows it to DELETE PVCs named
-  `data-postgres-0` cluster-wide, this VAP forbids the action in any cv-* or
-  system namespace. Combined with the application-layer ownership check, an
-  auth bug still can't delete data in cv-portal / cv-gitea / kube-system.
+  The portal provisions project namespaces at runtime, so its RBAC
+  (20-portal.yaml) is cluster-wide: namespaces create/patch/delete, pods
+  delete, and create of NetworkPolicies, quotas, Services and Ingresses in any
+  namespace. Two policies bound what a compromised portal can do with that:
+
+  cv-platform-portal-pvc-bounds
+    The portal may not DELETE a PVC in a platform or system namespace.
+
+  cv-platform-portal-write-bounds
+    Every write (CREATE, UPDATE, DELETE, CONNECT) the portal SA makes must land
+    in a PROJECT NAMESPACE, or be one of the few platform writes listed below.
+
+    A project namespace is one that carries the label the portal stamps when it
+    seals a namespace (corpo-valley.com/tenant=true, TENANT_NS_LABELS in the
+    portal's services/k8s.ts) AND whose name is not a platform or system name
+    (the <namespacePrefix>* family, kube-*, and the deny-list the cv-projects-*
+    policies use, plus the ingress controller namespace). The label is read from
+    the live namespace, so the portal cannot pass the check by what it sends:
+      - Namespace CREATE: the new namespace must carry the label and its name
+        must not be reserved.
+      - Namespace UPDATE: the live namespace must already carry the label and
+        the new version must keep it (no adopting a foreign namespace, no
+        dropping the label to leave the fence).
+      - Namespace DELETE: the live namespace must carry the label.
+      - Anything namespaced: the request's namespace must carry the label.
+
+    Platform writes allowed outside project namespaces, each mirroring a Role
+    this chart grants the portal:
+      - Applications in the projects Argo CD namespace (project create, sync,
+        repo repoint, delete). A created or changed Application must be in the
+        projects AppProject, so cv-projects-app-bounds (61) always applies to
+        it: destination namespace == its name, never a platform namespace.
+      - UPDATE of the cooldeps-config ConfigMap and the cooldeps Deployment in
+        the cooldeps namespace (Admin > cooldeps), when cooldeps is enabled.
+      - CONNECT to the sealed-secrets controller's services/proxy in
+        kube-system (the public sealing certificate; a GET through the API
+        server is admitted as CONNECT). Like the Role in 20-portal.yaml this
+        assumes the stock cluster.sealedSecretsControllerUrl; change both if
+        you override that value.
+    Self subject reviews (authorization.k8s.io / authentication.k8s.io) are let
+    through: they change nothing, and `kubectl auth can-i --as` needs them.
+
+    failurePolicy is Fail: an expression that cannot be evaluated refuses the
+    write. The policy only ever matches the portal SA (matchConditions), so a
+    mistake here can stop project provisioning but nothing else on the cluster.
+
+    Limits. The portal reaches other namespaces indirectly through the
+    projects Argo CD controller, which the cv-projects-* policies fence by
+    name, not by the tenant label. The portal may create a namespace under any
+    name that is not reserved. Admission policies are not evaluated for
+    admission policy objects themselves or for aggregated APIs; RBAC keeps the
+    portal away from both.
+
+    Admission never sees reads. What the portal may get, list or watch (pods,
+    logs, configmaps, ... in every namespace) is bounded by RBAC alone.
+
+    UPGRADING: a project namespace created before the portal stamped the tenant
+    label is not a project namespace to this policy; the portal can then no
+    longer patch or delete it. List the projects' namespaces with
+    `kubectl get ns -l corpo-valley.com/tenant=true` before upgrading and label
+    any that is missing (`kubectl label ns <slug> corpo-valley.com/tenant=true`).
 */}}
 {{- if include "cv.role.platform" . }}
 {{- $portalNs := include "cv.ns" (list $ "portal") }}
 {{- $portalSa := printf "system:serviceaccount:%s:portal" $portalNs }}
 {{- $nsPrefix := $.Values.namespacePrefix }}
 {{- $platformDenylistCEL := "['default','argocd','ingress-nginx','ingress-controller']" }}
+{{- $projectsArgocdNs := include "cv.ns" (list $ $.Values.argocd.projectsArgocd.nsLogical) }}
+{{- $cooldepsNs := include "cv.ns" (list $ "cooldeps") }}
+{{- $appProject := $.Values.argocd.projectsArgocd.appProject }}
+{{- /* The ingress controller namespace: microk8s `ingress`, or whatever cluster.ingressNamespace names. */}}
+{{- $ingressDenylistCEL := printf "['%s']" (join "','" (list "ingress" ($.Values.cluster.ingressNamespace | default "ingress") | uniq)) }}
+{{- $tenantLabel := "corpo-valley.com/tenant" }}
 ---
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicy
@@ -42,4 +105,112 @@ metadata:
 spec:
   policyName: cv-platform-portal-pvc-bounds
   validationActions: [Deny]
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: cv-platform-portal-write-bounds
+  labels:
+    {{- include "cv.labels" $ | nindent 4 }}
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: ["*"]
+        apiVersions: ["*"]
+        operations: ["CREATE", "UPDATE", "DELETE", "CONNECT"]
+        resources: ["*/*"]
+        scope: "*"
+  matchConditions:
+    - name: only-portal-sa
+      expression: "request.userInfo.username == '{{ $portalSa }}'"
+  variables:
+    - name: ns
+      expression: "has(request.namespace) ? request.namespace : ''"
+    - name: name
+      expression: "has(request.name) ? request.name : ''"
+    - name: sub
+      expression: "has(request.subResource) ? request.subResource : ''"
+    - name: group
+      expression: "has(request.resource.group) ? request.resource.group : ''"
+    - name: isNamespace
+      expression: "variables.group == '' && request.resource.resource == 'namespaces'"
+    # The namespace the write is, or lands in.
+    - name: target
+      expression: >-
+        !variables.isNamespace ? variables.ns :
+        (request.operation == 'CREATE'
+          ? (has(object.metadata.name) ? object.metadata.name : '')
+          : variables.name)
+    - name: reserved
+      expression: >-
+        variables.target == '' ||
+        variables.target.startsWith('{{ $nsPrefix }}') ||
+        variables.target.startsWith('kube-') ||
+        variables.target in {{ $platformDenylistCEL }} ||
+        variables.target in {{ $ingressDenylistCEL }}
+    # The tenant label on the namespace AS IT IS NOW in the cluster.
+    - name: liveTenant
+      expression: >-
+        variables.isNamespace
+          ? (oldObject != null && has(oldObject.metadata.labels) &&
+             '{{ $tenantLabel }}' in oldObject.metadata.labels &&
+             oldObject.metadata.labels['{{ $tenantLabel }}'] == 'true')
+          : (namespaceObject != null && has(namespaceObject.metadata.labels) &&
+             '{{ $tenantLabel }}' in namespaceObject.metadata.labels &&
+             namespaceObject.metadata.labels['{{ $tenantLabel }}'] == 'true')
+    # The tenant label on the namespace the portal is sending (CREATE / UPDATE).
+    - name: sentTenant
+      expression: >-
+        variables.isNamespace && object != null && has(object.metadata.labels) &&
+        '{{ $tenantLabel }}' in object.metadata.labels &&
+        object.metadata.labels['{{ $tenantLabel }}'] == 'true'
+    # The platform writes the portal makes outside project namespaces.
+    - name: platformWrite
+      expression: >-
+        (variables.ns == '{{ $projectsArgocdNs }}' && variables.group == 'argoproj.io' &&
+         request.resource.resource == 'applications' && variables.sub == '' &&
+         (request.operation == 'DELETE' ||
+          (request.operation in ['CREATE', 'UPDATE'] &&
+           has(object.spec.project) && object.spec.project == '{{ $appProject }}')))
+        {{- if $.Values.cooldeps.enabled }} ||
+        (variables.ns == '{{ $cooldepsNs }}' && request.operation == 'UPDATE' && variables.sub == '' &&
+         ((variables.group == '' && request.resource.resource == 'configmaps' && variables.name == 'cooldeps-config') ||
+          (variables.group == 'apps' && request.resource.resource == 'deployments' && variables.name == 'cooldeps')))
+        {{- end }} ||
+        (variables.ns == 'kube-system' && request.operation == 'CONNECT' && variables.group == '' &&
+         request.resource.resource == 'services' && variables.sub == 'proxy' &&
+         variables.name in ['sealed-secrets-controller', 'http:sealed-secrets-controller:8080'])
+    - name: selfReview
+      expression: "request.operation == 'CREATE' && request.resource.resource in ['selfsubjectaccessreviews', 'selfsubjectrulesreviews', 'selfsubjectreviews']"
+  validations:
+    # Namespace objects: only labelled project namespaces, never a reserved name.
+    - expression: >-
+        !variables.isNamespace ||
+        (variables.sub == '' && !variables.reserved &&
+         (request.operation == 'CREATE' ? variables.sentTenant :
+          request.operation == 'UPDATE' ? (variables.liveTenant && variables.sentTenant) :
+          request.operation == 'DELETE' ? variables.liveTenant : false))
+      messageExpression: "'Portal SA may only create, change or delete project namespaces: the namespace must carry (and keep) {{ $tenantLabel }}=true and must not be a platform / system name (got ' + request.operation + ' namespace=' + variables.target + ').'"
+    # Namespaced objects: only inside a project namespace, or a listed platform write.
+    - expression: >-
+        variables.isNamespace || variables.ns == '' ||
+        (variables.liveTenant && !variables.reserved) ||
+        variables.platformWrite
+      messageExpression: "'Portal SA may only write inside project namespaces ({{ $tenantLabel }}=true, not a platform / system name) or its listed platform objects (got ' + request.operation + ' ' + request.resource.resource + (variables.sub != '' ? '/' + variables.sub : '') + ' in namespace=' + variables.ns + ').'"
+    # Cluster-scoped objects: none but Namespace.
+    - expression: "variables.isNamespace || variables.ns != '' || variables.selfReview"
+      messageExpression: "'Portal SA cannot write cluster-scoped resources other than project namespaces (got ' + request.operation + ' ' + request.resource.resource + ').'"
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: cv-platform-portal-write-bounds
+  labels:
+    {{- include "cv.labels" $ | nindent 4 }}
+spec:
+  policyName: cv-platform-portal-write-bounds
+  # Deny refuses the write; Audit also records the refusal on the API audit
+  # event (annotation validation.policy.admission.k8s.io/validation_failure).
+  validationActions: [Deny, Audit]
 {{- end }}
