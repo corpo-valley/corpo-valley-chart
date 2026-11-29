@@ -3,6 +3,20 @@ entries:
   corpo-valley:
   - annotations:
       artifacthub.io/changes: |
+        - kind: security
+          description: "The projects Argo CD application controller can no longer read Secrets. ClusterRole cv-projects-argocd-application-controller granted every verb on every resource in the core, apps, autoscaling and batch groups, cluster-wide: that included Secrets in every namespace (kube-system too), service account tokens, pods/exec, nodes, persistent volumes and namespaces. It now lists resources and verbs explicitly. Manage (get, list, watch, create, update, patch, delete): services, configmaps, persistentvolumeclaims, deployments, statefulsets, ingresses, horizontalpodautoscalers, jobs, cronjobs, sealedsecrets. Read only, for the resource tree: pods, replicasets, controllerrevisions. Nothing else, and no subresources. The projects AppProject namespaceResourceWhitelist lists the same kinds instead of wildcards. A project's secrets still arrive as SealedSecrets; the Secret the sealed-secrets controller creates no longer shows in the project's Argo CD resource tree. Requires resource.respectRBAC: normal in the projects Argo CD argocd-cm (README step 5). AFTER UPGRADING, restart that controller (kubectl -n cv-projects-argocd rollout restart statefulset/argocd-application-controller): a controller that was already running keeps what it had cached and retries the lists it lost (secrets, serviceaccounts, namespaces, nodes, ...) about once a second each, refused every time, until it restarts. Projects stay Synced and Healthy meanwhile. BREAKING for a project repository that declares a kind outside the list (a plain Secret, ServiceAccount, DaemonSet, bare Pod, ReplicaSet, ResourceQuota, LimitRange, Endpoints, ...): its Application stops syncing until the manifest is removed. The portal generates only Deployment, StatefulSet, Service, Ingress and SealedSecret."
+        - kind: added
+          description: "cloudflare.enabled (default true). Set it to false for an install whose traffic arrives through an edge outside the chart: no cloudflared namespace, ConfigMap or Deployment is rendered and cloudflare.tunnelId is no longer required. The default render is unchanged."
+        - kind: changed
+          description: "The projects Argo CD namespace now carries helm.sh/resource-policy: keep and argocd.argoproj.io/sync-options: Prune=false. It holds an Argo CD the chart does not install and every project Application, so helm uninstall and a GitOps prune leave it in place."
+        - kind: fixed
+          description: "scripts/generate-secrets.sh wrote values shell-quoted (printf %q) instead of as YAML, so every database URL in the generated Secrets was corrupt (kratos\\?sslmode=disable) and Kratos, Hydra and Keto never started; multi-line Cloudflare credentials and SMTP URIs with punctuation were corrupted the same way. Values are now JSON strings (valid YAML scalars), including the strings inside the Google OIDC fragment. The script no longer exits 1 when run without --seal. New scripts/test-generate-secrets.sh checks every value reads back unchanged; CI runs it."
+        - kind: fixed
+          description: "scripts/post-install.sh works with the rootless Gitea image (no su), no longer dies of SIGPIPE while generating the cvportal password, and no longer patches Secrets owned by a SealedSecret: the sealed-secrets controller reverted gitea-admin and runner-registration-token to their placeholder whenever it restarted, after which the portal got 401 from Gitea. The script now re-seals the minted tokens with kubeseal, applies the SealedSecrets and rewrites the files under --secrets-dir (commit those copies). Re-running is safe: the stored admin token is tested against Gitea and re-minted only if it is the placeholder or rejected, and an existing token of the same name is revoked first. New --skip-oidc for installs whose oauth host is not reachable yet."
+        - kind: fixed
+          description: "scripts/bootstrap-admin.sh waits (bounded) until its helper pod can connect before sending each request. On clusters whose NetworkPolicy controller admits new pods late (k3s) the first call was refused. The request itself is still sent exactly once."
+        - kind: fixed
+          description: "README install steps now work in order: the Argo CD CRDs are installed before helm install (the chart creates an AppProject), the chart creates the cv-projects-argocd namespace instead of the operator (helm install failed with an ownership error), and the sealed secrets and the projects Argo CD are applied after helm install, into the namespaces it creates. The documented Argo CD version is v3.6.3."
         - kind: fixed
           description: "The portal service account can now do what its Admin > Resources and storage-resize code already does: read and patch the cv-tenant-quota ResourceQuota and cv-tenant-limits LimitRange, patch the data-postgres-0 and data-garage-0 volumes, patch the postgres and garage StatefulSets, delete data-garage-0, and read StorageClasses (new ClusterRole cv-projects-tenant-reconciler, every rule pinned to those object names). These rights were missing; on a cluster that enforces RBAC those features answered 403. Clusters whose API server does not enforce RBAC never showed the gap."
         - kind: added
@@ -37,7 +51,75 @@ entries:
           description: "Third-party images pinned and bumped within their release lines: oryd/kratos v1.3.0 -> v1.3.1, oryd/keto v0.12 -> v0.14.0 (no new SQL migrations), oryd/oathkeeper v0.40 -> v0.40.9, cloudflare/cloudflared latest -> 2026.11.2, gitea/act_runner 0.2.10 -> 0.2.13 (docker client API 1.44, node24 actions). Floating tags are now exact tags."
     apiVersion: v2
     appVersion: v0.17.2
-    created: "2026-11-29T18:33:51.886903574Z"
+    created: "2026-11-29T19:51:22.084527777Z"
+    description: 'Corpo Valley platform — a parameterized Helm chart for the single-tenant
+      platform that abstracts code + infra so non-technical users can drive Claude
+      Code safely. Renders the Ory identity stack, the portal, Gitea, dual ArgoCD,
+      registry, MCP gateway, and the per-project bounds (VAPs / AppProjects / NetworkPolicies).  Platform
+      images are built from github.com/corpo-valley/corpo-valley-main and published
+      to ghcr.io/corpo-valley/corpo-valley-*. This chart references them via values
+      but does not require any source from the build repo.  Phase 1 ships `role: all-in-one`
+      — one cluster, single platform instance. The `role: platform` / `role: tenants`
+      modes are scaffolded for a future platform/tenants cluster split but are not
+      yet rendered by this version. '
+    digest: 80daa17d494ff705421e5e65d87ae1291264f01e1fe8b98ecdab82bf511b82d1
+    home: https://github.com/corpo-valley/corpo-valley-main
+    keywords:
+    - ory
+    - kratos
+    - hydra
+    - argocd
+    - gitops
+    - mcp
+    - claude-code
+    maintainers:
+    - name: corpo-valley
+      url: https://github.com/corpo-valley
+    name: corpo-valley
+    sources:
+    - https://github.com/corpo-valley/corpo-valley-main
+    - https://github.com/corpo-valley/corpo-valley-chart
+    type: application
+    urls:
+    - https://corpo-valley.github.io/corpo-valley-chart/corpo-valley-0.17.6.tgz
+    version: 0.17.6
+  - annotations:
+      artifacthub.io/changes: |
+        - kind: fixed
+          description: "The portal service account can now do what its Admin > Resources and storage-resize code already does: read and patch the cv-tenant-quota ResourceQuota and cv-tenant-limits LimitRange, patch the data-postgres-0 and data-garage-0 volumes, patch the postgres and garage StatefulSets, delete data-garage-0, and read StorageClasses (new ClusterRole cv-projects-tenant-reconciler, every rule pinned to those object names). These rights were missing; on a cluster that enforces RBAC those features answered 403. Clusters whose API server does not enforce RBAC never showed the gap."
+        - kind: added
+          description: "ClusterRole and binding cv-projects-argocd-application-controller for the projects Argo CD application controller, limited to the kinds the projects AppProject lets a project use. Argo's namespace-install manifest grants that controller nothing outside its own namespace, so on a cluster that enforces RBAC no project could be deployed. Set resource.respectRBAC: normal in the projects Argo CD argocd-cm so the controller only watches what it may list (see README)."
+        - kind: security
+          description: "Platform pods that never call the Kubernetes API no longer mount a service account token (automountServiceAccountToken: false on the pod spec): ory-postgres, kratos, hydra, keto, oathkeeper, the register-gitea-client hook Job, mcp-gateway, gitea, the Actions runner (both containers), registry, cooldeps and cloudflare-tunnel. They ran as their namespace's default service account, so a compromised container could present that token to the API server. The portal keeps its token: it runs as the portal service account and calls the API by design. Upgrading restarts every listed workload once (a short sign-in blip for the Ory services; tens of seconds for the single-replica ory-postgres and gitea). No configuration changes."
+        - kind: security
+          description: "Pins portal and mcp-gateway to v0.17.2. The community-center project template baked into the portal no longer has osv-scanner findings (body-parser 2.4.0, qs 6.17.1), and mcp-gateway moves to body-parser 1.20.9 and qs 6.16.2. After upgrading, reset the Gitea project template from Admin -> Project Template -> Reset so new projects start from the fixed lockfile; existing projects are not changed."
+        - kind: fixed
+          description: "Pins cooldeps to v0.17.1. The PyPI Simple listing is now returned in the type the client asks for: JSON for pip 22.2+ and uv, PEP 503 HTML for older installers. pip 22.0.2 (Ubuntu 22.04, the Gitea Actions job image) rejected the JSON-only listing, so 'pip install semgrep' in every project's Scan workflow failed with 'from versions: none'. cooldeps also serves /pypi/simple/<pkg> without the trailing slash itself; it used to pass back upstream's 301 to pypi.org, which is the cooldeps half of what holds Oathkeeper at v0.40.9. A client that sends no Accept header (or */*) now gets text/html, as on pypi.org. No configuration changes."
+        - kind: changed
+          description: "Pins portal and mcp-gateway to v0.16.4 (corpo-valley-main dependency patch release: qs, body-parser and follow-redirects in portal; body-parser and qs in mcp-gateway and the community-center project template). No configuration changes. The Garage pin (v0.17.0) is unchanged."
+        - kind: changed
+          description: "Per-project Garage pin v0.12.0 (Garage 1.0.1) -> v0.17.0 (Garage 2.6.0); CV_GARAGE_IMAGE and the cv-projects-garage-bounds image pin move together. Garage 1.x is end-of-life upstream. New projects get Garage v2. Running projects keep their image until the image line in their k8s/garage.yaml changes; that upgrade is direct from any 1.x, migrates metadata on first start, and cannot be downgraded. Back up each existing project's Garage volume BEFORE rolling out this chart version, then upgrade projects one at a time: see containers/garage/UPGRADING.md in corpo-valley-main."
+        - kind: changed
+          description: "Ory identity services to v26.2.0 (Ory's calendar versioning; the release line after kratos v1.3 / hydra v2.3 / keto v0.14): oryd/kratos v1.3.1 -> v26.2.0, oryd/hydra v2.3.0 -> v26.2.0 (server and the register-gitea-client hook), oryd/keto v0.14.0 -> v26.2.0. The SQL migrations (kratos 23, hydra 12, keto none) run in the existing migrate init containers and are ONE-WAY: take a pg_dumpall of ory-postgres before upgrading, because rolling back means restoring the kratos and hydra databases. No configuration keys changed. Behaviour changes to know: Hydra answers GET / with 307 (was 404) and advertises the device authorization grant in discovery; the keto CLI now reads relationship files with --file (positional file arguments are rejected)."
+        - kind: changed
+          description: "Oathkeeper deliberately stays on v0.40.9. v26.2.0 cleans the request path before matching and forwarding, which strips trailing slashes: GET /v2/ on the Gitea host stops matching the git/API rule (falls to the cookie-gated UI rule, 401 without the registry WWW-Authenticate challenge), and pip's GET /pypi/simple/<pkg>/ reaches cooldeps as /pypi/simple/<pkg>, which cooldeps answers with a 301 to pypi.org (bypassing the gate). Upgrade once the rules and the public cooldeps route are adapted."
+        - kind: changed
+          description: "Ory database (ory-postgres: kratos, hydra, keto, portal) PostgreSQL 16 -> 18.7 by dump and restore. A one-shot pg-major-dump init container (postgres:16.16-alpine) dumps the existing pgdata/ cluster offline; the 18.7 container initializes a new pg18/ directory on the same volume (PGDATA moved) and restores the dump before it accepts connections. pgdata/ is left untouched as the rollback (revert the chart). Fresh installs initialize pg18/ directly. Logins and the portal are down for roughly a minute while the pod restarts. The per-project Postgres template (projects.images.postgres) stays on postgres:16-alpine."
+        - kind: changed
+          description: "Gitea Actions runner gitea/act_runner:0.2.13 -> gitea/runner:6.0.1 (the project and binary were renamed; requires Gitea >= 1.26.2) and docker:24-dind -> docker:29.10.1-dind. The liveness probe now looks for gitea-runner. Job containers get one network per job (container.network empty) instead of the shared default bridge; the MTU 1400 fix is kept by the runner copying the daemon MTU and by a dockerd --default-network-opt. The runner waits for dind at startup instead of restarting."
+        - kind: security
+          description: "The dind sidecar no longer serves the Docker API on plain TCP :2375 (unauthenticated root on the pod network). TCP is mutual-TLS only (:2376); the runner uses the shared unix socket, and the dind liveness probe is now docker info over that socket."
+        - kind: changed
+          description: "Gitea 1.22.6 -> 1.27.3 (rootless image). Direct upgrade; the database migrates forward on first start (schema 299 -> 342) and cannot be downgraded, so back up the gitea-data volume first. Sets GITEA__server__PUBLIC_URL_DETECTION=never: 1.26 made the default \"auto\", which would build API and Actions links from the in-cluster Service host the portal and runners call instead of ROOT_URL. The portal's Gitea API calls are unchanged; GET /repos/{owner}/{repo}/actions/runs now exists (it returned 404 on 1.22), so the MCP get_ci_logs tool starts returning runs. act_runner 0.2.13 keeps working against 1.27.3."
+        - kind: changed
+          description: "Pins portal and mcp-gateway to v0.16.3 (corpo-valley-main base-image refresh: Node 24.22.3 builder, refreshed distroless nodejs24 runtime digest, Alpine 3.24). No application or configuration changes. The Garage image pin (v0.12.0) is unchanged."
+        - kind: changed
+          description: "In-cluster registry registry:2.8.3 -> registry:3.1.2 (distribution v3). Configuration stays env-only (REGISTRY_STORAGE_FILESYSTEM_ROOTDIRECTORY, REGISTRY_STORAGE_DELETE_ENABLED), so the moved default config path (/etc/distribution/config.yml) and the removed oss/swift drivers do not apply; the filesystem layout under /var/lib/registry is unchanged."
+        - kind: changed
+          description: "Third-party images pinned and bumped within their release lines: oryd/kratos v1.3.0 -> v1.3.1, oryd/keto v0.12 -> v0.14.0 (no new SQL migrations), oryd/oathkeeper v0.40 -> v0.40.9, cloudflare/cloudflared latest -> 2026.11.2, gitea/act_runner 0.2.10 -> 0.2.13 (docker client API 1.44, node24 actions). Floating tags are now exact tags."
+    apiVersion: v2
+    appVersion: v0.17.2
+    created: "2026-11-29T19:51:22.082825335Z"
     description: 'Corpo Valley platform — a parameterized Helm chart for the single-tenant
       platform that abstracts code + infra so non-technical users can drive Claude
       Code safely. Renders the Ory identity stack, the portal, Gitea, dual ArgoCD,
@@ -101,7 +183,7 @@ entries:
           description: "Third-party images pinned and bumped within their release lines: oryd/kratos v1.3.0 -> v1.3.1, oryd/keto v0.12 -> v0.14.0 (no new SQL migrations), oryd/oathkeeper v0.40 -> v0.40.9, cloudflare/cloudflared latest -> 2026.11.2, gitea/act_runner 0.2.10 -> 0.2.13 (docker client API 1.44, node24 actions). Floating tags are now exact tags."
     apiVersion: v2
     appVersion: v0.17.2
-    created: "2026-11-29T18:33:51.884338592Z"
+    created: "2026-11-29T19:51:22.08120803Z"
     description: 'Corpo Valley platform — a parameterized Helm chart for the single-tenant
       platform that abstracts code + infra so non-technical users can drive Claude
       Code safely. Renders the Ory identity stack, the portal, Gitea, dual ArgoCD,
@@ -163,7 +245,7 @@ entries:
           description: "Third-party images pinned and bumped within their release lines: oryd/kratos v1.3.0 -> v1.3.1, oryd/keto v0.12 -> v0.14.0 (no new SQL migrations), oryd/oathkeeper v0.40 -> v0.40.9, cloudflare/cloudflared latest -> 2026.11.2, gitea/act_runner 0.2.10 -> 0.2.13 (docker client API 1.44, node24 actions). Floating tags are now exact tags."
     apiVersion: v2
     appVersion: v0.17.2
-    created: "2026-11-29T18:33:51.881900233Z"
+    created: "2026-11-29T19:51:22.07888547Z"
     description: 'Corpo Valley platform — a parameterized Helm chart for the single-tenant
       platform that abstracts code + infra so non-technical users can drive Claude
       Code safely. Renders the Ory identity stack, the portal, Gitea, dual ArgoCD,
@@ -223,7 +305,7 @@ entries:
           description: "Third-party images pinned and bumped within their release lines: oryd/kratos v1.3.0 -> v1.3.1, oryd/keto v0.12 -> v0.14.0 (no new SQL migrations), oryd/oathkeeper v0.40 -> v0.40.9, cloudflare/cloudflared latest -> 2026.11.2, gitea/act_runner 0.2.10 -> 0.2.13 (docker client API 1.44, node24 actions). Floating tags are now exact tags."
     apiVersion: v2
     appVersion: v0.16.4
-    created: "2026-11-29T18:33:51.879977148Z"
+    created: "2026-11-29T19:51:22.077376595Z"
     description: 'Corpo Valley platform — a parameterized Helm chart for the single-tenant
       platform that abstracts code + infra so non-technical users can drive Claude
       Code safely. Renders the Ory identity stack, the portal, Gitea, dual ArgoCD,
@@ -281,7 +363,7 @@ entries:
           description: "Third-party images pinned and bumped within their release lines: oryd/kratos v1.3.0 -> v1.3.1, oryd/keto v0.12 -> v0.14.0 (no new SQL migrations), oryd/oathkeeper v0.40 -> v0.40.9, cloudflare/cloudflared latest -> 2026.11.2, gitea/act_runner 0.2.10 -> 0.2.13 (docker client API 1.44, node24 actions). Floating tags are now exact tags."
     apiVersion: v2
     appVersion: v0.16.4
-    created: "2026-11-29T18:33:51.877960358Z"
+    created: "2026-11-29T19:51:22.075877504Z"
     description: 'Corpo Valley platform — a parameterized Helm chart for the single-tenant
       platform that abstracts code + infra so non-technical users can drive Claude
       Code safely. Renders the Ory identity stack, the portal, Gitea, dual ArgoCD,
@@ -337,7 +419,7 @@ entries:
           description: "Third-party images pinned and bumped within their release lines: oryd/kratos v1.3.0 -> v1.3.1, oryd/keto v0.12 -> v0.14.0 (no new SQL migrations), oryd/oathkeeper v0.40 -> v0.40.9, cloudflare/cloudflared latest -> 2026.11.2, gitea/act_runner 0.2.10 -> 0.2.13 (docker client API 1.44, node24 actions). Floating tags are now exact tags."
     apiVersion: v2
     appVersion: v0.16.3
-    created: "2026-11-29T18:33:51.875016649Z"
+    created: "2026-11-29T19:51:22.074299376Z"
     description: 'Corpo Valley platform — a parameterized Helm chart for the single-tenant
       platform that abstracts code + infra so non-technical users can drive Claude
       Code safely. Renders the Ory identity stack, the portal, Gitea, dual ArgoCD,
@@ -391,7 +473,7 @@ entries:
           description: "Third-party images pinned and bumped within their release lines: oryd/kratos v1.3.0 -> v1.3.1, oryd/keto v0.12 -> v0.14.0 (no new SQL migrations), oryd/oathkeeper v0.40 -> v0.40.9, cloudflare/cloudflared latest -> 2026.11.2, gitea/act_runner 0.2.10 -> 0.2.13 (docker client API 1.44, node24 actions). Floating tags are now exact tags."
     apiVersion: v2
     appVersion: v0.16.3
-    created: "2026-11-29T18:33:51.873049292Z"
+    created: "2026-11-29T19:51:22.072094802Z"
     description: 'Corpo Valley platform — a parameterized Helm chart for the single-tenant
       platform that abstracts code + infra so non-technical users can drive Claude
       Code safely. Renders the Ory identity stack, the portal, Gitea, dual ArgoCD,
@@ -441,7 +523,7 @@ entries:
           description: "Third-party images pinned and bumped within their release lines: oryd/kratos v1.3.0 -> v1.3.1, oryd/keto v0.12 -> v0.14.0 (no new SQL migrations), oryd/oathkeeper v0.40 -> v0.40.9, cloudflare/cloudflared latest -> 2026.11.2, gitea/act_runner 0.2.10 -> 0.2.13 (docker client API 1.44, node24 actions). Floating tags are now exact tags."
     apiVersion: v2
     appVersion: v0.16.3
-    created: "2026-11-29T18:33:51.871167814Z"
+    created: "2026-11-29T19:51:22.070415754Z"
     description: 'Corpo Valley platform — a parameterized Helm chart for the single-tenant
       platform that abstracts code + infra so non-technical users can drive Claude
       Code safely. Renders the Ory identity stack, the portal, Gitea, dual ArgoCD,
@@ -489,7 +571,7 @@ entries:
           description: "Third-party images pinned and bumped within their release lines: oryd/kratos v1.3.0 -> v1.3.1, oryd/keto v0.12 -> v0.14.0 (no new SQL migrations), oryd/oathkeeper v0.40 -> v0.40.9, cloudflare/cloudflared latest -> 2026.11.2, gitea/act_runner 0.2.10 -> 0.2.13 (docker client API 1.44, node24 actions). Floating tags are now exact tags."
     apiVersion: v2
     appVersion: v0.16.3
-    created: "2026-11-29T18:33:51.869076917Z"
+    created: "2026-11-29T19:51:22.06894093Z"
     description: 'Corpo Valley platform — a parameterized Helm chart for the single-tenant
       platform that abstracts code + infra so non-technical users can drive Claude
       Code safely. Renders the Ory identity stack, the portal, Gitea, dual ArgoCD,
@@ -533,7 +615,7 @@ entries:
           description: "Third-party images pinned and bumped within their release lines: oryd/kratos v1.3.0 -> v1.3.1, oryd/keto v0.12 -> v0.14.0 (no new SQL migrations), oryd/oathkeeper v0.40 -> v0.40.9, cloudflare/cloudflared latest -> 2026.11.2, gitea/act_runner 0.2.10 -> 0.2.13 (docker client API 1.44, node24 actions). Floating tags are now exact tags."
     apiVersion: v2
     appVersion: v0.16.3
-    created: "2026-11-29T18:33:51.865969997Z"
+    created: "2026-11-29T19:51:22.067078932Z"
     description: 'Corpo Valley platform — a parameterized Helm chart for the single-tenant
       platform that abstracts code + infra so non-technical users can drive Claude
       Code safely. Renders the Ory identity stack, the portal, Gitea, dual ArgoCD,
@@ -575,7 +657,7 @@ entries:
           description: "Third-party images pinned and bumped within their release lines: oryd/kratos v1.3.0 -> v1.3.1, oryd/keto v0.12 -> v0.14.0 (no new SQL migrations), oryd/oathkeeper v0.40 -> v0.40.9, cloudflare/cloudflared latest -> 2026.11.2, gitea/act_runner 0.2.10 -> 0.2.13 (docker client API 1.44, node24 actions). Floating tags are now exact tags."
     apiVersion: v2
     appVersion: v0.16.3
-    created: "2026-11-29T18:33:51.864087307Z"
+    created: "2026-11-29T19:51:22.065170274Z"
     description: 'Corpo Valley platform — a parameterized Helm chart for the single-tenant
       platform that abstracts code + infra so non-technical users can drive Claude
       Code safely. Renders the Ory identity stack, the portal, Gitea, dual ArgoCD,
@@ -615,7 +697,7 @@ entries:
           description: "Third-party images pinned and bumped within their release lines: oryd/kratos v1.3.0 -> v1.3.1, oryd/keto v0.12 -> v0.14.0 (no new SQL migrations), oryd/oathkeeper v0.40 -> v0.40.9, cloudflare/cloudflared latest -> 2026.11.2, gitea/act_runner 0.2.10 -> 0.2.13 (docker client API 1.44, node24 actions). Floating tags are now exact tags."
     apiVersion: v2
     appVersion: v0.16.1
-    created: "2026-11-29T18:33:51.862307149Z"
+    created: "2026-11-29T19:51:22.063676772Z"
     description: 'Corpo Valley platform — a parameterized Helm chart for the single-tenant
       platform that abstracts code + infra so non-technical users can drive Claude
       Code safely. Renders the Ory identity stack, the portal, Gitea, dual ArgoCD,
@@ -653,7 +735,7 @@ entries:
           description: "Third-party images pinned and bumped within their release lines: oryd/kratos v1.3.0 -> v1.3.1, oryd/keto v0.12 -> v0.14.0 (no new SQL migrations), oryd/oathkeeper v0.40 -> v0.40.9, cloudflare/cloudflared latest -> 2026.11.2, gitea/act_runner 0.2.10 -> 0.2.13 (docker client API 1.44, node24 actions). Floating tags are now exact tags."
     apiVersion: v2
     appVersion: v0.16.1
-    created: "2026-11-29T18:33:51.860315997Z"
+    created: "2026-11-29T19:51:22.062162409Z"
     description: 'Corpo Valley platform — a parameterized Helm chart for the single-tenant
       platform that abstracts code + infra so non-technical users can drive Claude
       Code safely. Renders the Ory identity stack, the portal, Gitea, dual ArgoCD,
@@ -695,7 +777,7 @@ entries:
           description: "Regenerating k8s/deployment.yaml (capability toggles) preserves the pinned image tag instead of resetting every container to :bootstrap until the next build; the generator and the pin endpoint share one image-line grammar anchored on the configured registry."
     apiVersion: v2
     appVersion: v0.16.1
-    created: "2026-11-29T18:33:51.85649302Z"
+    created: "2026-11-29T19:51:22.060133353Z"
     description: 'Corpo Valley platform — a parameterized Helm chart for the single-tenant
       platform that abstracts code + infra so non-technical users can drive Claude
       Code safely. Renders the Ory identity stack, the portal, Gitea, dual ArgoCD,
@@ -737,7 +819,7 @@ entries:
           description: "Regenerating k8s/deployment.yaml (capability toggles) preserves the pinned image tag instead of resetting every container to :bootstrap until the next build; the generator and the pin endpoint share one image-line grammar anchored on the configured registry."
     apiVersion: v2
     appVersion: v0.16.1
-    created: "2026-11-29T18:33:51.85427756Z"
+    created: "2026-11-29T19:51:22.057135232Z"
     description: 'Corpo Valley platform — a parameterized Helm chart for the single-tenant
       platform that abstracts code + infra so non-technical users can drive Claude
       Code safely. Renders the Ory identity stack, the portal, Gitea, dual ArgoCD,
@@ -785,7 +867,7 @@ entries:
           description: "Dependency refresh: Node 24 and distroless nodejs24 images, Go 1.27 for cooldeps, express 4.22 / express-rate-limit 8 / pg 8.23 / TypeScript 6; all seven Dependabot alerts resolved."
     apiVersion: v2
     appVersion: v0.15.0
-    created: "2026-11-29T18:33:51.852350465Z"
+    created: "2026-11-29T19:51:22.055610964Z"
     description: 'Corpo Valley platform — a parameterized Helm chart for the single-tenant
       platform that abstracts code + infra so non-technical users can drive Claude
       Code safely. Renders the Ory identity stack, the portal, Gitea, dual ArgoCD,
@@ -851,7 +933,7 @@ entries:
           description: README "Adopting an existing deployment" section documents the StatefulSet immutable-field caveat and the ArgoCD ignoreDifferences + RespectIgnoreDifferences=true backstop
     apiVersion: v2
     appVersion: v0.13.0
-    created: "2026-11-29T18:33:51.850386915Z"
+    created: "2026-11-29T19:51:22.054163851Z"
     description: 'Corpo Valley platform — a parameterized Helm chart for the single-tenant
       platform that abstracts code + infra so non-technical users can drive Claude
       Code safely. Renders the Ory identity stack, the portal, Gitea, dual ArgoCD,
@@ -883,4 +965,4 @@ entries:
     urls:
     - https://corpo-valley.github.io/corpo-valley-chart/corpo-valley-0.13.0.tgz
     version: 0.13.0
-generated: "2026-11-29T18:33:51.84810991Z"
+generated: "2026-11-29T19:51:22.052412026Z"
